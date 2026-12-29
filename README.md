@@ -61,3 +61,8 @@ The options-chain panel also reports an OI-based gamma exposure proxy, approxima
 ## Directional defined-risk setup evaluation
 
 The dashboard can rank bullish put-credit or bearish call-credit vertical candidates when a sampled SPX regime and a fresh/liquid options chain are both available. Short-leg credit is priced at bid and long-leg debit at ask; widths are selected from listed strikes. Candidate output includes max profit, max loss, break-even and entry/invalidation notes. Neutral/mixed regimes remain **WAIT** in this first directional evaluator; no neutral structure is auto-selected. The evaluator uses displayed quotes, does not model fills/fees/slippage, is not a trade signal, and never submits orders or creates uncovered short options.
+
+
+## Adaptive neutral strategy evaluation
+
+When the sampled SPX regime is neutral/mixed, the dashboard evaluates defined-risk iron condor and iron butterfly candidates. It requires fresh, valid and liquid quotes on all four legs, uses short-leg bid and wing ask, chooses wings from listed strikes, and calculates credit, break-evens, maximum profit and maximum loss. Neutral structures are blocked in bullish/bearish regimes; directional regimes continue to use vertical credit spreads. All outputs remain research-only and read-only.

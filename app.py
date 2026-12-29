@@ -1,6 +1,5 @@
 """Streamlit dashboard for ZDI with read-only Public.com SPX options data."""
 from __future__ import annotations
-import os
 import pandas as pd
 import streamlit as st
 from zdi.analytics import prepare_chain, summarize_chain, summarize_trades, trade_type_breakdown

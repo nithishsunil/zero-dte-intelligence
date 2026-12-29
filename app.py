@@ -163,40 +163,56 @@ if use_public:
                 st.warning("Public returned no SPX expirations for this account.")
             else:
                 expiry = st.selectbox("SPX expiration", expirations)
-                @st.cache_data(ttl=10, show_spinner=False)
-                def public_chain(expiration):
-                    api = PublicMarketDataClient()
+                expiry = st.selectbox("SPX expiration", expirations)
+
+                @st.fragment(run_every="60s")
+                def live_chain_snapshot(selected_expiry):
+                    """Refresh the selected SPX chain and spot automatically every minute."""
                     try:
-                        return api.get_option_chain(expiration, "SPX")
-                    finally:
-                        api.close()
-                if st.button("Fetch SPX option chain", type="primary"):
-                    api = PublicMarketDataClient()
-                    try:
-                        st.session_state["public_spot_quote"] = api.get_spot_quote("SPX")
-                    finally:
-                        api.close()
-                    st.session_state["public_chain"] = public_chain(expiry)
-                    st.session_state["public_expiry"] = expiry
-            if "public_chain" in st.session_state:
-                live = normalize_chain(st.session_state["public_chain"])
-                spot_quote = st.session_state.get("public_spot_quote")
-                raw_spot = float(spot_quote["price"]) if spot_quote else 0.0
-                quote_age = None
-                if spot_quote:
-                    quote_time = pd.to_datetime(spot_quote["timestamp"], utc=True, errors="coerce")
-                    quote_age = (pd.Timestamp.now(tz="UTC") - quote_time).total_seconds() if not pd.isna(quote_time) else None
-                auto_spot = raw_spot if quote_age is not None and 0 <= quote_age <= 120 else 0.0
-                effective_spot = spot if spot > 0 else auto_spot
-                if spot_quote:
-                    st.subheader("SPX underlying quote")
-                    q1, q2, q3 = st.columns(3)
-                    q1.metric("SPX spot", f"{raw_spot:,.2f}")
-                    q2.metric("Quote source", spot_quote["price_source"])
-                    q3.metric("Spot quote age", f"{quote_age:.0f}s" if quote_age is not None and quote_age >= 0 else "Unknown")
-                    if auto_spot <= 0:
-                        st.warning("SPX spot quote is stale or has no verifiable timestamp. It will not be used for automatic ATM analysis.")
-                render_chain_panel(live, "Public.com SPX option chain · " + st.session_state["public_expiry"], effective_spot)
+                        api = PublicMarketDataClient()
+                        try:
+                            quote = api.get_spot_quote("SPX")
+                            chain = api.get_option_chain(selected_expiry, "SPX")
+                        finally:
+                            api.close()
+                        st.session_state["public_spot_quote"] = quote
+                        st.session_state["public_chain"] = chain
+                        st.session_state["public_expiry"] = selected_expiry
+                        raw_spot = float(quote["price"])
+                        quote_time = pd.to_datetime(quote["timestamp"], utc=True, errors="coerce")
+                        quote_age = (
+                            (pd.Timestamp.now(tz="UTC") - quote_time).total_seconds()
+                            if not pd.isna(quote_time) else None
+                        )
+                        auto_spot = (
+                            raw_spot
+                            if quote_age is not None and 0 <= quote_age <= 120
+                            else 0.0
+                        )
+                        effective_spot = spot if spot > 0 else auto_spot
+                        st.subheader("SPX underlying quote")
+                        q1, q2, q3 = st.columns(3)
+                        q1.metric("SPX spot", f"{raw_spot:,.2f}")
+                        q2.metric("Quote source", quote["price_source"])
+                        q3.metric(
+                            "Spot quote age",
+                            f"{quote_age:.0f}s" if quote_age is not None and quote_age >= 0 else "Unknown",
+                        )
+                        if auto_spot <= 0:
+                            st.warning(
+                                "SPX spot quote is stale or has no verifiable timestamp. "
+                                "It will not be used for automatic ATM analysis."
+                            )
+                        st.caption("Options chain refreshes every 60 seconds.")
+                        render_chain_panel(
+                            normalize_chain(chain),
+                            "Public.com SPX option chain · " + selected_expiry,
+                            effective_spot,
+                        )
+                    except (PublicAPIError, ValueError, TypeError, KeyError) as exc:
+                        st.warning(f"Automatic SPX chain refresh unavailable: {exc}")
+
+                live_chain_snapshot(expiry)
         except PublicAPIError as exc:
             st.error(str(exc))
         except (ValueError, TypeError, KeyError) as exc:

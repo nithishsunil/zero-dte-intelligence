@@ -1,10 +1,12 @@
 """Read-only Public.com market-data client for SPX index options."""
 from __future__ import annotations
+
 import configparser
 import os
+from datetime import UTC, datetime
 from pathlib import Path
-from datetime import datetime, timezone
 from typing import Any
+
 import httpx
 import pandas as pd
 
@@ -85,7 +87,7 @@ class PublicMarketDataClient:
             {"instrument": {"symbol": symbol.upper(), "type": "INDEX"}, "expirationDate": expiration},
         )
         rows = []
-        retrieved = datetime.now(timezone.utc).isoformat()
+        retrieved = datetime.now(UTC).isoformat()
         for side in ("calls", "puts"):
             for item in result.get(side, []):
                 details = item.get("optionDetails") or {}

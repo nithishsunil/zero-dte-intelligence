@@ -6,10 +6,12 @@ import streamlit as st
 
 from zdi.analytics import (
     analyze_intraday_market,
+    build_sampled_candles,
     assess_market_readiness,
     estimate_atm_straddle_move,
     prepare_chain,
     summarize_chain,
+    summarize_gamma_levels,
     summarize_trades,
     trade_type_breakdown,
 )
@@ -79,6 +81,17 @@ def render_chain_panel(raw_chain: pd.DataFrame, source_label: str, current_spot:
     if current_spot > 0 and prepared["gex_proxy"].notna().any():
         st.markdown("**OI-based GEX proxy by strike**")
         st.bar_chart(atm.groupby(["strike", "option_type"])["gex_proxy"].sum().unstack(fill_value=0))
+        gamma = summarize_gamma_levels(prepared, current_spot)
+        st.markdown("**Gamma levels (fresh/liquid OI proxy)**")
+        if gamma["available"]:
+            g1, g2, g3 = st.columns(3)
+            g1.metric("Approx. gamma flip", f"{gamma['gamma_flip']:,.0f}" if gamma["gamma_flip"] is not None else "No zero-crossing")
+            g2.metric("Call wall", f"{gamma['call_wall']:,.0f}" if gamma["call_wall"] is not None else "N/A")
+            g3.metric("Put wall", f"{gamma['put_wall']:,.0f}" if gamma["put_wall"] is not None else "N/A")
+            st.caption(gamma["method"] + f" Included contracts: {gamma['contract_count']}. Not a dealer-position model.")
+            st.bar_chart(gamma["by_strike"].set_index("strike")["gex_proxy"])
+        else:
+            st.caption(gamma["reason"])
     with st.expander("Full normalized chain"):
         st.dataframe(prepared, use_container_width=True, hide_index=True)
     st.caption("READY FOR ANALYSIS means only that basic data checks passed. It is not a trade signal or execution approval.")
@@ -88,6 +101,54 @@ if use_public:
     if not public_secret or not public_account:
         st.error("Public credentials are not configured. Add a [PUBLIC] section to local auth.properties or configure PUBLIC_SECRET_KEY and PUBLIC_ACCOUNT_NUMBER as server secrets.")
     else:
+        @st.fragment(run_every="15s")
+        def live_spx_tape():
+            """Poll Public's SPX quote and retain locally sampled one-minute bars."""
+            try:
+                api = PublicMarketDataClient()
+                try:
+                    quote = api.get_spot_quote("SPX")
+                finally:
+                    api.close()
+                now = pd.Timestamp.now(tz="UTC")
+                provider_time = pd.to_datetime(quote.get("timestamp"), utc=True, errors="coerce")
+                age = (now - provider_time).total_seconds() if not pd.isna(provider_time) else None
+                st.subheader("Live SPX sampled candles")
+                c1, c2, c3 = st.columns(3)
+                c1.metric("SPX", f"{quote['price']:,.2f}")
+                c2.metric("Quote age", f"{age:.0f}s" if age is not None and age >= 0 else "Unknown")
+                c3.metric("Polling", "Every 15 seconds")
+                if age is None or age < 0 or age > 120:
+                    st.warning("Public SPX quote is stale or has no usable timestamp. Sampled bars are paused.")
+                    return
+                samples = st.session_state.get("spx_quote_samples", [])
+                samples.append({"timestamp": now.isoformat(), "price": float(quote["price"])})
+                cutoff = now - pd.Timedelta(hours=8)
+                samples = [
+                    row for row in samples
+                    if pd.to_datetime(row["timestamp"], utc=True, errors="coerce") >= cutoff
+                ][-2500:]
+                st.session_state["spx_quote_samples"] = samples
+                candles = build_sampled_candles(pd.DataFrame(samples), interval="1min")
+                st.caption(
+                    f"Locally sampled from Public quote polls · {len(samples)} samples · "
+                    f"{len(candles)} one-minute bars · no provider OHLC or volume."
+                )
+                if not candles.empty:
+                    st.line_chart(candles.set_index("timestamp")[["close"]])
+                    if len(candles) >= 20:
+                        market = analyze_intraday_market(candles)
+                        st.metric("Sampled market bias", market["regime"])
+                        m1, m2, m3 = st.columns(3)
+                        m1.metric("RSI (14)", f"{market['rsi14']:.1f}" if market["rsi14"] is not None else "N/A")
+                        m2.metric("EMA 9 / 20", f"{market['ema9']:,.1f} / {market['ema20']:,.1f}")
+                        m3.metric("ATR (14)", f"{market['atr14']:.2f}" if market["atr14"] is not None else "N/A")
+                    else:
+                        st.info(f"Need 20 one-minute bars for the first regime read; currently {len(candles)}.")
+            except (PublicAPIError, ValueError, TypeError, KeyError) as exc:
+                st.warning(f"Live SPX polling unavailable: {exc}")
+
+        live_spx_tape()
         try:
             @st.cache_data(ttl=20, show_spinner=False)
             def public_expirations():

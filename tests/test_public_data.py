@@ -64,3 +64,47 @@ def test_environment_credentials_take_precedence(monkeypatch):
     monkeypatch.setenv("PUBLIC_SECRET_KEY", "env-secret")
     monkeypatch.setenv("PUBLIC_ACCOUNT_NUMBER", "env-account")
     assert load_public_credentials() == ("env-secret", "env-account")
+
+
+def test_spot_quote_uses_index_quotes_and_midpoint():
+    def handler(request):
+        if request.url.path.endswith("access-tokens"):
+            return httpx.Response(200, json={"accessToken": "test-token"})
+        assert request.url.path.endswith("/quotes")
+        assert request.read() == b'{"instruments":[{"symbol":"SPX","type":"INDEX"}]}'
+        return httpx.Response(200, json={"quotes": [{
+            "instrument": {"symbol": "SPX", "type": "INDEX"},
+            "outcome": "SUCCESS", "bid": "6999.5", "ask": "7000.5",
+            "last": "6999.75",
+            "bidTimestamp": "2026-12-29T15:59:58Z",
+            "askTimestamp": "2026-12-29T15:59:59Z",
+            "lastTimestamp": "2026-12-29T15:59:59Z",
+        }]})
+    quote = client_for(handler).get_spot_quote()
+    assert quote["price"] == 7000.0
+    assert quote["price_source"] == "bid/ask midpoint"
+    assert quote["timestamp"] == "2026-12-29T15:59:58+00:00"
+
+
+def test_spot_quote_falls_back_to_last_and_rejects_missing_price():
+    def handler(request):
+        if request.url.path.endswith("access-tokens"):
+            return httpx.Response(200, json={"accessToken": "test-token"})
+        return httpx.Response(200, json={"quotes": [{
+            "instrument": {"symbol": "SPX", "type": "INDEX"},
+            "outcome": "SUCCESS", "last": "7001.25",
+            "lastTimestamp": "2026-12-29T15:59:59Z",
+        }]})
+    quote = client_for(handler).get_spot_quote()
+    assert quote["price"] == 7001.25
+    assert quote["price_source"] == "last"
+
+    def empty_handler(request):
+        if request.url.path.endswith("access-tokens"):
+            return httpx.Response(200, json={"accessToken": "test-token"})
+        return httpx.Response(200, json={"quotes": [{
+            "instrument": {"symbol": "SPX", "type": "INDEX"},
+            "outcome": "SUCCESS",
+        }]})
+    with pytest.raises(PublicAPIError, match="no usable price"):
+        client_for(empty_handler).get_spot_quote()

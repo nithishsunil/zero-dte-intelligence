@@ -6,7 +6,9 @@ Standalone SPX/SPXW 0DTE analytics. This repository has **no ScanGrok dependency
 
 The dashboard includes a read-only SPX index-options connector:
 - Discover available SPX expirations.
+- Retrieve a separate SPX INDEX quote through Public's read-only quotes endpoint; use the bid/ask midpoint when valid, otherwise the last price.
 - Retrieve calls and puts, OSI symbols, bid/ask, volume, open interest, and chain Greeks.
+- Use the retrieved SPX spot to identify ATM strikes automatically; a manual spot override remains available.
 - Retain provider bid/ask timestamps and display quote age when timestamps are available.
 - Fetch only on user request; short-lived cache prevents unnecessary repeat requests.
 - No order placement, portfolio access, or broker execution code is included.

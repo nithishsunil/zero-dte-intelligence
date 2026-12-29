@@ -5,7 +5,9 @@ import pandas as pd
 import streamlit as st
 
 from zdi.analytics import (
+    analyze_intraday_market,
     assess_market_readiness,
+    estimate_atm_straddle_move,
     prepare_chain,
     summarize_chain,
     summarize_trades,
@@ -26,6 +28,7 @@ with st.sidebar:
     st.header("Upload data")
     trade_file = st.file_uploader("Historical trade log (CSV)", type=["csv"])
     chain_file = st.file_uploader("Options chain snapshot (CSV)", type=["csv"])
+    bars_file = st.file_uploader("SPX intraday OHLCV (CSV)", type=["csv"])
     spot = st.number_input("SPX spot override (optional)", min_value=0.0, value=0.0, step=1.0)
     st.caption("When connected, Public.com supplies the default SPX spot quote.")
 
@@ -61,6 +64,18 @@ def render_chain_panel(raw_chain: pd.DataFrame, source_label: str, current_spot:
     x1.metric("Valid quote structures", f"{stats['valid_quotes']:,}")
     x2.metric("Invalid quote structures", f"{stats['invalid_quotes']:,}")
     x3.metric("Median quoted spread", f"{stats['median_spread_pct']:.1%}" if stats["median_spread_pct"] is not None else "N/A")
+    if current_spot > 0:
+        move = estimate_atm_straddle_move(raw_chain, current_spot)
+        st.markdown("**ATM expected-move proxy**")
+        if move["available"]:
+            m1, m2, m3, m4 = st.columns(4)
+            m1.metric("Nearest ATM strike", f"{move['strike']:,.0f}")
+            m2.metric("ATM straddle mid", f"{move['straddle_premium']:.2f}")
+            m3.metric("Lower proxy level", f"{move['lower_level']:,.2f}")
+            m4.metric("Upper proxy level", f"{move['upper_level']:,.2f}")
+            st.caption(move["method"] + ". Premium-based estimate, not a guaranteed range or calibrated forecast.")
+        else:
+            st.caption(move["reason"])
     if current_spot > 0 and prepared["gex_proxy"].notna().any():
         st.markdown("**OI-based GEX proxy by strike**")
         st.bar_chart(atm.groupby(["strike", "option_type"])["gex_proxy"].sum().unstack(fill_value=0))
@@ -159,6 +174,31 @@ if chain_file is not None:
         render_chain_panel(uploaded_chain, "Uploaded options-chain snapshot", spot)
     except (ValueError, TypeError, KeyError, pd.errors.ParserError) as exc:
         st.error(f"Options-chain processing failed: {exc}")
+
+if bars_file is not None:
+    try:
+        bars = pd.read_csv(bars_file)
+        market = analyze_intraday_market(bars)
+        st.header("SPX Market Intelligence")
+        st.caption("Descriptive analysis of uploaded intraday OHLCV bars. Confirm the source, timeframe and timestamp freshness before relying on it.")
+        st.metric("Market classification", market["regime"])
+        k1, k2, k3, k4 = st.columns(4)
+        k1.metric("Last close", f"{market['last_close']:,.2f}")
+        k2.metric("RSI (14)", f"{market['rsi14']:.1f}" if market["rsi14"] is not None else "N/A")
+        k3.metric("ATR (14)", f"{market['atr14']:.2f}" if market["atr14"] is not None else "N/A")
+        k4.metric("ATR %", f"{market['atr_pct']:.3f}%" if market["atr_pct"] is not None else "N/A")
+        c1, c2, c3 = st.columns(3)
+        c1.metric("EMA 9", f"{market['ema9']:,.2f}")
+        c2.metric("EMA 20", f"{market['ema20']:,.2f}")
+        c3.metric("EMA 50", f"{market['ema50']:,.2f}")
+        l1, l2 = st.columns(2)
+        l1.metric(f"Recent support ({market['levels_lookback_bars']} bars)", f"{market['support']:,.2f}")
+        l2.metric(f"Recent resistance ({market['levels_lookback_bars']} bars)", f"{market['resistance']:,.2f}")
+        st.caption(f"Momentum: {market['momentum']} · Last bar: {market['last_timestamp']} · {market['bar_count']} valid bars")
+        st.line_chart(bars.assign(timestamp=pd.to_datetime(bars["timestamp"], utc=True)).set_index("timestamp")["close"])
+        st.info("Classification is a rule-based market description, not a directional trade recommendation.")
+    except (ValueError, TypeError, KeyError, pd.errors.ParserError) as exc:
+        st.error(f"Market-intelligence analysis failed: {exc}")
 
 st.divider()
 st.caption("Research only. Public integration is read-only; no broker order endpoint is implemented.")

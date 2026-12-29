@@ -2,7 +2,7 @@ from datetime import date
 
 import pytest
 
-from scripts.check_public import choose_expiration
+from zdi.public_data import choose_expiration
 
 
 def test_choose_expiration_prefers_today_then_nearest_future():

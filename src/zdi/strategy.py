@@ -246,11 +246,15 @@ def evaluate_neutral_structures(
         p_wings["width"] = sp["strike"] - p_wings["strike"]
         p_wings = p_wings.sort_values("width").head(4)
         for _, sc in short_calls.iterrows():
+            if "expiration" in data.columns and sp.get("expiration") != sc.get("expiration"):
+                continue
             c_wings = calls.loc[calls["strike"].gt(sc["strike"])].copy()
             c_wings["width"] = c_wings["strike"] - sc["strike"]
             c_wings = c_wings.sort_values("width").head(4)
             for _, lp in p_wings.iterrows():
                 for _, lc in c_wings.iterrows():
+                    if "expiration" in data.columns and not (sp.get("expiration") == lp.get("expiration") == sc.get("expiration") == lc.get("expiration")):
+                        continue
                     add_candidate("IRON CONDOR", sp, lp, sc, lc)
 
     atm_puts = puts.loc[
@@ -263,12 +267,16 @@ def evaluate_neutral_structures(
     ]
     for _, sp in atm_puts.iterrows():
         for _, sc in atm_calls.loc[atm_calls["strike"].eq(sp["strike"])].iterrows():
+            if "expiration" in data.columns and sp.get("expiration") != sc.get("expiration"):
+                continue
             p_wings = puts.loc[puts["strike"].lt(sp["strike"])].copy()
             c_wings = calls.loc[calls["strike"].gt(sc["strike"])].copy()
             p_wings["width"] = sp["strike"] - p_wings["strike"]
             c_wings["width"] = c_wings["strike"] - sc["strike"]
             for _, lp in p_wings.sort_values("width").head(4).iterrows():
                 for _, lc in c_wings.sort_values("width").head(4).iterrows():
+                    if "expiration" in data.columns and not (sp.get("expiration") == lp.get("expiration") == sc.get("expiration") == lc.get("expiration")):
+                        continue
                     add_candidate("IRON BUTTERFLY", sp, lp, sc, lc)
 
     if not candidates:

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import configparser
 import os
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -109,3 +109,12 @@ class PublicMarketDataClient:
         if frame.empty:
             raise PublicAPIError(f"Public returned no SPX option contracts for {expiration}.")
         return frame
+
+ 
+def choose_expiration(expirations: list[str], today: date) -> str:
+    """Choose today's expiry when available, otherwise the nearest future expiry."""
+    parsed = sorted((date.fromisoformat(value), value) for value in expirations)
+    eligible = [value for expiry, value in parsed if expiry >= today]
+    if not eligible:
+        raise ValueError("Public returned no expiration today or later.")
+    return eligible[0]

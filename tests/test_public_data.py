@@ -57,8 +57,6 @@ def test_loads_local_auth_properties_and_strips_quotes(tmp_path, monkeypatch):
 
 
 def test_environment_credentials_take_precedence(monkeypatch):
-    import zdi.public_data as public_data
-
     monkeypatch.setenv("PUBLIC_SECRET_KEY", "env-secret")
     monkeypatch.setenv("PUBLIC_ACCOUNT_NUMBER", "env-account")
     assert load_public_credentials() == ("env-secret", "env-account")

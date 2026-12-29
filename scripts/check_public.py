@@ -13,16 +13,8 @@ import pandas as pd
 
 from zdi.analytics import prepare_chain
 from zdi.ingestion import normalize_chain
-from zdi.public_data import PublicAPIError, PublicMarketDataClient, load_public_credentials
+from zdi.public_data import PublicAPIError, PublicMarketDataClient, choose_expiration, load_public_credentials
 
-
-def choose_expiration(expirations: list[str], today: date) -> str:
-    """Choose today's expiry when available, otherwise the nearest future expiry."""
-    parsed = sorted((date.fromisoformat(value), value) for value in expirations)
-    eligible = [value for expiry, value in parsed if expiry >= today]
-    if not eligible:
-        raise ValueError("Public returned no expiration today or later.")
-    return eligible[0]
 
 
 def main() -> int:

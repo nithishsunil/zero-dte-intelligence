@@ -26,7 +26,8 @@ with st.sidebar:
     st.header("Upload data")
     trade_file = st.file_uploader("Historical trade log (CSV)", type=["csv"])
     chain_file = st.file_uploader("Options chain snapshot (CSV)", type=["csv"])
-    spot = st.number_input("Current SPX spot (manual input)", min_value=0.0, value=0.0, step=1.0)
+    spot = st.number_input("SPX spot override (optional)", min_value=0.0, value=0.0, step=1.0)
+    st.caption("When connected, Public.com supplies the default SPX spot quote.")
 
 def render_chain_panel(raw_chain: pd.DataFrame, source_label: str, current_spot: float) -> None:
     prepared = prepare_chain(raw_chain, current_spot if current_spot > 0 else None)
@@ -94,11 +95,29 @@ if use_public:
                     finally:
                         api.close()
                 if st.button("Fetch SPX option chain", type="primary"):
+                    api = PublicMarketDataClient()
+                    try:
+                        st.session_state["public_spot_quote"] = api.get_spot_quote("SPX")
+                    finally:
+                        api.close()
                     st.session_state["public_chain"] = public_chain(expiry)
                     st.session_state["public_expiry"] = expiry
             if "public_chain" in st.session_state:
                 live = normalize_chain(st.session_state["public_chain"])
-                render_chain_panel(live, "Public.com SPX option chain · " + st.session_state["public_expiry"], spot)
+                spot_quote = st.session_state.get("public_spot_quote")
+                auto_spot = float(spot_quote["price"]) if spot_quote else 0.0
+                effective_spot = spot if spot > 0 else auto_spot
+                if spot_quote:
+                    st.subheader("SPX underlying quote")
+                    q1, q2, q3 = st.columns(3)
+                    q1.metric("SPX spot", f"{auto_spot:,.2f}")
+                    q2.metric("Quote source", spot_quote["price_source"])
+                    quote_time = pd.to_datetime(spot_quote["timestamp"], utc=True, errors="coerce")
+                    quote_age = (pd.Timestamp.now(tz="UTC") - quote_time).total_seconds() if not pd.isna(quote_time) else None
+                    q3.metric("Spot quote age", f"{quote_age:.0f}s" if quote_age is not None and quote_age >= 0 else "Unknown")
+                    if quote_age is None or quote_age < 0 or quote_age > 120:
+                        st.warning("SPX spot quote is stale or has no verifiable timestamp. ATM analysis is not live-ready.")
+                render_chain_panel(live, "Public.com SPX option chain · " + st.session_state["public_expiry"], effective_spot)
         except PublicAPIError as exc:
             st.error(str(exc))
         except (ValueError, TypeError, KeyError) as exc:

@@ -1,7 +1,9 @@
 """Streamlit dashboard for ZDI with read-only Public.com SPX options data."""
 from __future__ import annotations
+
 import pandas as pd
 import streamlit as st
+
 from zdi.analytics import prepare_chain, summarize_chain, summarize_trades, trade_type_breakdown
 from zdi.ingestion import normalize_chain, normalize_trade_log
 from zdi.public_data import PublicAPIError, PublicMarketDataClient, load_public_credentials
@@ -63,7 +65,7 @@ if use_public:
                         st.metric("Newest bid/ask timestamp age", f"{max(age, 0):.0f}s")
         except PublicAPIError as exc:
             st.error(str(exc))
-        except Exception as exc:
+        except (ValueError, TypeError, KeyError) as exc:
             st.error(f"Public data processing failed: {exc}")
 
 if trade_file is not None:
@@ -88,7 +90,7 @@ if trade_file is not None:
             st.line_chart(daily.groupby("day")["pnl"].sum())
         st.markdown("**Trade records**")
         st.dataframe(trades, use_container_width=True, hide_index=True)
-    except Exception as exc:
+    except (ValueError, TypeError, KeyError, pd.errors.ParserError) as exc:
         st.error(f"Trade-log processing failed: {exc}")
 else:
     st.info("Upload your SPX trade log to see the first performance results.")
@@ -111,7 +113,7 @@ if chain_file is not None:
         if spot > 0:
             st.bar_chart(prepared.groupby(["strike", "option_type"])["gex_proxy"].sum().unstack(fill_value=0))
         st.dataframe(prepared, use_container_width=True, hide_index=True)
-    except Exception as exc:
+    except (ValueError, TypeError, KeyError, pd.errors.ParserError) as exc:
         st.error(f"Options-chain processing failed: {exc}")
 
 st.divider()

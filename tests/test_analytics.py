@@ -130,3 +130,52 @@ def test_atm_straddle_move_uses_nearest_common_strike():
     assert result["available"]
     assert result["strike"] == 7000
     assert result["move_points"] == pytest.approx(31)
+
+
+
+def test_sampled_quote_candles_aggregate_poll_prices():
+    from zdi.analytics import build_sampled_candles
+
+    samples = pd.DataFrame({
+        "timestamp": pd.to_datetime([
+            "2026-12-29T15:00:05Z", "2026-12-29T15:00:20Z",
+            "2026-12-29T15:01:05Z",
+        ]),
+        "price": [7000, 7002, 7001],
+    })
+    candles = build_sampled_candles(samples)
+    assert len(candles) == 2
+    assert candles.loc[0, "open"] == 7000
+    assert candles.loc[0, "high"] == 7002
+    assert candles.loc[0, "low"] == 7000
+    assert candles.loc[0, "close"] == 7002
+
+
+def test_gamma_levels_require_fresh_liquid_quotes_and_find_walls():
+    from zdi.analytics import summarize_gamma_levels
+
+    chain = pd.DataFrame({
+        "strike": [6990, 7000, 7010, 7020],
+        "option_type": ["put", "call", "put", "call"],
+        "gex_proxy": [-10.0, 20.0, -20.0, 5.0],
+        "quote_valid": [True] * 4,
+        "quote_fresh": [True, True, True, False],
+        "liquid_enough": [True] * 4,
+    })
+    result = summarize_gamma_levels(chain, 7002)
+    assert result["available"]
+    assert result["call_wall"] == 7000
+    assert result["put_wall"] == 7010
+    assert result["gamma_flip"] == pytest.approx(7006.6666667)
+    assert result["contract_count"] == 3
+
+
+def test_gamma_levels_wait_when_quotes_are_not_fresh():
+    from zdi.analytics import summarize_gamma_levels
+
+    chain = pd.DataFrame({
+        "strike": [7000], "option_type": ["call"], "gex_proxy": [1.0],
+        "quote_valid": [True], "quote_fresh": [False], "liquid_enough": [True],
+    })
+    result = summarize_gamma_levels(chain, 7000)
+    assert not result["available"]

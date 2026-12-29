@@ -122,7 +122,7 @@ def assess_market_readiness(
             "Fresh quotes and minimum ATM liquidity checks passed. This is not a trade signal."
         )
     return {
-        "status": status, "reason": reason, "atm_contracts": int(len(atm)),
+        "status": status, "reason": reason, "atm_contracts": len(atm),
         "fresh_contracts": fresh, "liquid_atm_contracts": liquid_atm,
     }
 

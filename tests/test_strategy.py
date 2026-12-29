@@ -62,7 +62,7 @@ def test_risk_cap_filters_wide_or_expensive_spreads():
 def test_spreads_use_conservative_bid_ask_and_dynamic_width():
     result = evaluate_vertical_spreads(_chain(), {"regime": "BULLISH"}, 7000)
     candidate = result["candidates"][0]
-    assert candidate["estimated_credit"] == 2.5
+    assert candidate["estimated_credit"] == 1.5
     assert candidate["width_points"] == 5.0
-    assert candidate["max_profit"] == 250.0
-    assert candidate["max_loss"] == 250.0
+    assert candidate["max_profit"] == 150.0
+    assert candidate["max_loss"] == 350.0

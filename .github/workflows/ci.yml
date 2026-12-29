@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, feature/public-live-market-data, feature/public-live-smoke-check, feature/public-spx-spot-quote]
+    branches: [main, feature/public-live-market-data, feature/public-live-smoke-check, feature/public-spx-spot-quote, feature/spx-market-intelligence-v1]
   pull_request:
     branches: [main]
 

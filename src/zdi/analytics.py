@@ -139,3 +139,186 @@ def summarize_chain(chain: pd.DataFrame) -> dict[str, float | int | None]:
         "median_spread_pct": float(spreads.median()) if len(spreads) else None,
         "net_gex_proxy": float(exposure.sum()) if len(exposure) else None,
     }
+
+
+
+def analyze_intraday_market(
+    bars: pd.DataFrame,
+    *,
+    lookback_bars: int = 20,
+) -> dict[str, object]:
+    """Summarize intraday OHLCV trend, momentum, volatility and nearby levels.
+
+    Requires timestamp, open, high, low, close; volume is optional.
+    Classification is descriptive and deliberately does not produce a trade signal.
+    """
+    required = {"timestamp", "open", "high", "low", "close"}
+    missing = sorted(required - set(bars.columns))
+    if missing:
+        raise ValueError(f"OHLC data missing required columns: {', '.join(missing)}")
+    data = bars.copy()
+    data["timestamp"] = pd.to_datetime(data["timestamp"], errors="coerce", utc=True)
+    for column in ("open", "high", "low", "close"):
+        data[column] = pd.to_numeric(data[column], errors="coerce")
+    data = data.dropna(subset=["timestamp", "open", "high", "low", "close"])
+    data = data.sort_values("timestamp").drop_duplicates("timestamp").reset_index(drop=True)
+    if len(data) < 20:
+        raise ValueError("At least 20 valid intraday OHLC bars are required.")
+    if (data["high"] < data[["open", "close", "low"]].max(axis=1)).any() or (
+        data["low"] > data[["open", "close", "high"]].min(axis=1)
+    ).any():
+        raise ValueError("OHLC rows contain inconsistent high/low values.")
+
+    close = data["close"]
+    data["ema9"] = close.ewm(span=9, adjust=False).mean()
+    data["ema20"] = close.ewm(span=20, adjust=False).mean()
+    data["ema50"] = close.ewm(span=50, adjust=False).mean()
+    delta = close.diff()
+    gain = delta.clip(lower=0).ewm(alpha=1 / 14, adjust=False, min_periods=14).mean()
+    loss = (-delta.clip(upper=0)).ewm(alpha=1 / 14, adjust=False, min_periods=14).mean()
+    rs = gain / loss.replace(0, np.nan)
+    rsi = 100 - (100 / (1 + rs))
+    if loss.eq(0).iloc[-1] and gain.iloc[-1] > 0:
+        rsi.iloc[-1] = 100.0
+    data["rsi14"] = rsi
+    previous_close = close.shift(1)
+    true_range = pd.concat([
+        data["high"] - data["low"],
+        (data["high"] - previous_close).abs(),
+        (data["low"] - previous_close).abs(),
+    ], axis=1).max(axis=1)
+    atr = true_range.ewm(alpha=1 / 14, adjust=False, min_periods=14).mean()
+    last = data.iloc[-1]
+    recent = data.tail(max(lookback_bars, 1))
+    bullish = last["close"] > last["ema20"] and last["ema9"] > last["ema20"] and last["rsi14"] >= 52
+    bearish = last["close"] < last["ema20"] and last["ema9"] < last["ema20"] and last["rsi14"] <= 48
+    if bullish:
+        regime, momentum = "BULLISH", "Positive"
+    elif bearish:
+        regime, momentum = "BEARISH", "Negative"
+    else:
+        regime, momentum = "NEUTRAL / MIXED", "Mixed"
+    atr_value = float(atr.iloc[-1]) if pd.notna(atr.iloc[-1]) else None
+    return {
+        "bar_count": len(data),
+        "last_timestamp": last["timestamp"].isoformat(),
+        "last_close": float(last["close"]),
+        "ema9": float(last["ema9"]),
+        "ema20": float(last["ema20"]),
+        "ema50": float(last["ema50"]),
+        "rsi14": float(last["rsi14"]) if pd.notna(last["rsi14"]) else None,
+        "atr14": atr_value,
+        "atr_pct": (atr_value / float(last["close"]) * 100) if atr_value is not None and last["close"] else None,
+        "regime": regime,
+        "momentum": momentum,
+        "support": float(recent["low"].min()),
+        "resistance": float(recent["high"].max()),
+        "levels_lookback_bars": len(recent),
+    }
+
+
+def estimate_atm_straddle_move(
+    chain: pd.DataFrame, spot: float
+) -> dict[str, object]:
+    """Estimate the chain-implied one-standard-deviation move from nearest ATM straddle.
+
+    Uses call+put midpoint at the same strike as a simple premium-based proxy;
+    it is not a statistically calibrated forecast.
+    """
+    if spot <= 0:
+        return {"available": False, "reason": "A positive SPX spot is required."}
+    data = chain.copy()
+    data["mid"] = (pd.to_numeric(data["bid"], errors="coerce") + pd.to_numeric(data["ask"], errors="coerce")) / 2
+    valid = data.loc[data["mid"].gt(0) & data["option_type"].isin(["call", "put"])]
+    paired = valid.pivot_table(index="strike", columns="option_type", values="mid", aggfunc="first").dropna(
+        subset=["call", "put"]
+    )
+    if paired.empty:
+        return {"available": False, "reason": "No same-strike call/put pair has valid two-sided prices."}
+    strike = float((paired.index.to_series() - spot).abs().idxmin())
+    straddle = float(paired.loc[strike, "call"] + paired.loc[strike, "put"])
+    return {
+        "available": True,
+        "strike": strike,
+        "call_mid": float(paired.loc[strike, "call"]),
+        "put_mid": float(paired.loc[strike, "put"]),
+        "straddle_premium": straddle,
+        "move_points": straddle,
+        "lower_level": spot - straddle,
+        "upper_level": spot + straddle,
+        "method": "Nearest-ATM call + put midpoint (premium-based proxy)",
+    }
+
+
+def build_sampled_candles(
+    samples: pd.DataFrame, *, interval: str = "1min"
+) -> pd.DataFrame:
+    """Aggregate timestamped spot-quote polls into explicitly sampled OHLC bars.
+
+    These are locally sampled candles, not provider-supplied historical candles.
+    Each input row needs timestamp and price; duplicate timestamps are removed.
+    """
+    required = {"timestamp", "price"}
+    missing = sorted(required - set(samples.columns))
+    if missing:
+        raise ValueError(f"Quote samples missing required columns: {', '.join(missing)}")
+    data = samples.copy()
+    data["timestamp"] = pd.to_datetime(data["timestamp"], errors="coerce", utc=True)
+    data["price"] = pd.to_numeric(data["price"], errors="coerce")
+    data = data.dropna(subset=["timestamp", "price"])
+    data = data.loc[data["price"].gt(0)].sort_values("timestamp")
+    data = data.drop_duplicates("timestamp").set_index("timestamp")
+    if data.empty:
+        return pd.DataFrame(columns=["open", "high", "low", "close"])
+    candles = data["price"].resample(interval).ohlc().dropna()
+    candles.index.name = "timestamp"
+    return candles.reset_index()
+
+
+def summarize_gamma_levels(chain: pd.DataFrame, spot: float) -> dict[str, object]:
+    """Return OI-based call/put walls and an approximate cumulative-GEX zero.
+
+    Uses the project's transparent call-positive / put-negative GEX proxy.
+    This is not a dealer-position model; open interest does not reveal who is
+    long or short each contract. Only valid, fresh, liquid quotes are included.
+    """
+    if spot <= 0:
+        return {"available": False, "reason": "A positive SPX spot is required."}
+    required = {"strike", "option_type", "gex_proxy", "quote_valid", "quote_fresh", "liquid_enough"}
+    if not required.issubset(chain.columns):
+        return {"available": False, "reason": "Freshness and liquidity fields are required for GEX levels."}
+    data = chain.loc[
+        chain["quote_valid"] & chain["quote_fresh"] & chain["liquid_enough"]
+    ].copy()
+    data["strike"] = pd.to_numeric(data["strike"], errors="coerce")
+    data["gex_proxy"] = pd.to_numeric(data["gex_proxy"], errors="coerce")
+    data = data.dropna(subset=["strike", "gex_proxy"])
+    if data.empty:
+        return {"available": False, "reason": "No fresh, liquid contracts are available for GEX analysis."}
+    calls = data.loc[data["option_type"].eq("call")].groupby("strike")["gex_proxy"].sum()
+    puts = data.loc[data["option_type"].eq("put")].groupby("strike")["gex_proxy"].sum()
+    by_strike = data.groupby("strike")["gex_proxy"].sum().sort_index()
+    cumulative = by_strike.cumsum()
+    crossings = []
+    strikes = cumulative.index.to_list()
+    values = cumulative.to_list()
+    for index in range(1, len(values)):
+        left, right = values[index - 1], values[index]
+        if left == 0:
+            crossings.append(float(strikes[index - 1]))
+        elif left * right < 0:
+            fraction = abs(left) / (abs(left) + abs(right))
+            crossings.append(float(strikes[index - 1] + fraction * (strikes[index] - strikes[index - 1])))
+    gamma_flip = min(crossings, key=lambda level: abs(level - spot)) if crossings else None
+    call_wall = float(calls.idxmax()) if not calls.empty and calls.max() > 0 else None
+    put_wall = float(puts.idxmin()) if not puts.empty and puts.min() < 0 else None
+    return {
+        "available": True,
+        "gamma_flip": gamma_flip,
+        "call_wall": call_wall,
+        "put_wall": put_wall,
+        "net_gex_proxy": float(by_strike.sum()),
+        "contract_count": len(data),
+        "by_strike": by_strike.rename("gex_proxy").reset_index(),
+        "method": "Fresh/liquid OI-based proxy; calls positive, puts negative; cumulative zero-crossing.",
+    }

@@ -5,9 +5,13 @@ import pandas as pd
 import streamlit as st
 
 from zdi.analytics import (
+    analyze_intraday_market,
     assess_market_readiness,
+    build_sampled_candles,
+    estimate_atm_straddle_move,
     prepare_chain,
     summarize_chain,
+    summarize_gamma_levels,
     summarize_trades,
     trade_type_breakdown,
 )
@@ -26,6 +30,7 @@ with st.sidebar:
     st.header("Upload data")
     trade_file = st.file_uploader("Historical trade log (CSV)", type=["csv"])
     chain_file = st.file_uploader("Options chain snapshot (CSV)", type=["csv"])
+    bars_file = st.file_uploader("SPX intraday OHLCV (CSV)", type=["csv"])
     spot = st.number_input("SPX spot override (optional)", min_value=0.0, value=0.0, step=1.0)
     st.caption("When connected, Public.com supplies the default SPX spot quote.")
 
@@ -61,9 +66,32 @@ def render_chain_panel(raw_chain: pd.DataFrame, source_label: str, current_spot:
     x1.metric("Valid quote structures", f"{stats['valid_quotes']:,}")
     x2.metric("Invalid quote structures", f"{stats['invalid_quotes']:,}")
     x3.metric("Median quoted spread", f"{stats['median_spread_pct']:.1%}" if stats["median_spread_pct"] is not None else "N/A")
+    if current_spot > 0:
+        move = estimate_atm_straddle_move(raw_chain, current_spot)
+        st.markdown("**ATM expected-move proxy**")
+        if move["available"]:
+            m1, m2, m3, m4 = st.columns(4)
+            m1.metric("Nearest ATM strike", f"{move['strike']:,.0f}")
+            m2.metric("ATM straddle mid", f"{move['straddle_premium']:.2f}")
+            m3.metric("Lower proxy level", f"{move['lower_level']:,.2f}")
+            m4.metric("Upper proxy level", f"{move['upper_level']:,.2f}")
+            st.caption(move["method"] + ". Premium-based estimate, not a guaranteed range or calibrated forecast.")
+        else:
+            st.caption(move["reason"])
     if current_spot > 0 and prepared["gex_proxy"].notna().any():
         st.markdown("**OI-based GEX proxy by strike**")
         st.bar_chart(atm.groupby(["strike", "option_type"])["gex_proxy"].sum().unstack(fill_value=0))
+        gamma = summarize_gamma_levels(prepared, current_spot)
+        st.markdown("**Gamma levels (fresh/liquid OI proxy)**")
+        if gamma["available"]:
+            g1, g2, g3 = st.columns(3)
+            g1.metric("Approx. gamma flip", f"{gamma['gamma_flip']:,.0f}" if gamma["gamma_flip"] is not None else "No zero-crossing")
+            g2.metric("Call wall", f"{gamma['call_wall']:,.0f}" if gamma["call_wall"] is not None else "N/A")
+            g3.metric("Put wall", f"{gamma['put_wall']:,.0f}" if gamma["put_wall"] is not None else "N/A")
+            st.caption(gamma["method"] + f" Included contracts: {gamma['contract_count']}. Not a dealer-position model.")
+            st.bar_chart(gamma["by_strike"].set_index("strike")["gex_proxy"])
+        else:
+            st.caption(gamma["reason"])
     with st.expander("Full normalized chain"):
         st.dataframe(prepared, use_container_width=True, hide_index=True)
     st.caption("READY FOR ANALYSIS means only that basic data checks passed. It is not a trade signal or execution approval.")
@@ -73,6 +101,54 @@ if use_public:
     if not public_secret or not public_account:
         st.error("Public credentials are not configured. Add a [PUBLIC] section to local auth.properties or configure PUBLIC_SECRET_KEY and PUBLIC_ACCOUNT_NUMBER as server secrets.")
     else:
+        @st.fragment(run_every="15s")
+        def live_spx_tape():
+            """Poll Public's SPX quote and retain locally sampled one-minute bars."""
+            try:
+                api = PublicMarketDataClient()
+                try:
+                    quote = api.get_spot_quote("SPX")
+                finally:
+                    api.close()
+                now = pd.Timestamp.now(tz="UTC")
+                provider_time = pd.to_datetime(quote.get("timestamp"), utc=True, errors="coerce")
+                age = (now - provider_time).total_seconds() if not pd.isna(provider_time) else None
+                st.subheader("Live SPX sampled candles")
+                c1, c2, c3 = st.columns(3)
+                c1.metric("SPX", f"{quote['price']:,.2f}")
+                c2.metric("Quote age", f"{age:.0f}s" if age is not None and age >= 0 else "Unknown")
+                c3.metric("Polling", "Every 15 seconds")
+                if age is None or age < 0 or age > 120:
+                    st.warning("Public SPX quote is stale or has no usable timestamp. Sampled bars are paused.")
+                    return
+                samples = st.session_state.get("spx_quote_samples", [])
+                samples.append({"timestamp": now.isoformat(), "price": float(quote["price"])})
+                cutoff = now - pd.Timedelta(hours=8)
+                samples = [
+                    row for row in samples
+                    if pd.to_datetime(row["timestamp"], utc=True, errors="coerce") >= cutoff
+                ][-2500:]
+                st.session_state["spx_quote_samples"] = samples
+                candles = build_sampled_candles(pd.DataFrame(samples), interval="1min")
+                st.caption(
+                    f"Locally sampled from Public quote polls · {len(samples)} samples · "
+                    f"{len(candles)} one-minute bars · no provider OHLC or volume."
+                )
+                if not candles.empty:
+                    st.line_chart(candles.set_index("timestamp")[["close"]])
+                    if len(candles) >= 20:
+                        market = analyze_intraday_market(candles)
+                        st.metric("Sampled market bias", market["regime"])
+                        m1, m2, m3 = st.columns(3)
+                        m1.metric("RSI (14)", f"{market['rsi14']:.1f}" if market["rsi14"] is not None else "N/A")
+                        m2.metric("EMA 9 / 20", f"{market['ema9']:,.1f} / {market['ema20']:,.1f}")
+                        m3.metric("ATR (14)", f"{market['atr14']:.2f}" if market["atr14"] is not None else "N/A")
+                    else:
+                        st.info(f"Need 20 one-minute bars for the first regime read; currently {len(candles)}.")
+            except (PublicAPIError, ValueError, TypeError, KeyError) as exc:
+                st.warning(f"Live SPX polling unavailable: {exc}")
+
+        live_spx_tape()
         try:
             @st.cache_data(ttl=20, show_spinner=False)
             def public_expirations():
@@ -87,40 +163,56 @@ if use_public:
                 st.warning("Public returned no SPX expirations for this account.")
             else:
                 expiry = st.selectbox("SPX expiration", expirations)
-                @st.cache_data(ttl=10, show_spinner=False)
-                def public_chain(expiration):
-                    api = PublicMarketDataClient()
+                expiry = st.selectbox("SPX expiration", expirations)
+
+                @st.fragment(run_every="60s")
+                def live_chain_snapshot(selected_expiry):
+                    """Refresh the selected SPX chain and spot automatically every minute."""
                     try:
-                        return api.get_option_chain(expiration, "SPX")
-                    finally:
-                        api.close()
-                if st.button("Fetch SPX option chain", type="primary"):
-                    api = PublicMarketDataClient()
-                    try:
-                        st.session_state["public_spot_quote"] = api.get_spot_quote("SPX")
-                    finally:
-                        api.close()
-                    st.session_state["public_chain"] = public_chain(expiry)
-                    st.session_state["public_expiry"] = expiry
-            if "public_chain" in st.session_state:
-                live = normalize_chain(st.session_state["public_chain"])
-                spot_quote = st.session_state.get("public_spot_quote")
-                raw_spot = float(spot_quote["price"]) if spot_quote else 0.0
-                quote_age = None
-                if spot_quote:
-                    quote_time = pd.to_datetime(spot_quote["timestamp"], utc=True, errors="coerce")
-                    quote_age = (pd.Timestamp.now(tz="UTC") - quote_time).total_seconds() if not pd.isna(quote_time) else None
-                auto_spot = raw_spot if quote_age is not None and 0 <= quote_age <= 120 else 0.0
-                effective_spot = spot if spot > 0 else auto_spot
-                if spot_quote:
-                    st.subheader("SPX underlying quote")
-                    q1, q2, q3 = st.columns(3)
-                    q1.metric("SPX spot", f"{raw_spot:,.2f}")
-                    q2.metric("Quote source", spot_quote["price_source"])
-                    q3.metric("Spot quote age", f"{quote_age:.0f}s" if quote_age is not None and quote_age >= 0 else "Unknown")
-                    if auto_spot <= 0:
-                        st.warning("SPX spot quote is stale or has no verifiable timestamp. It will not be used for automatic ATM analysis.")
-                render_chain_panel(live, "Public.com SPX option chain · " + st.session_state["public_expiry"], effective_spot)
+                        api = PublicMarketDataClient()
+                        try:
+                            quote = api.get_spot_quote("SPX")
+                            chain = api.get_option_chain(selected_expiry, "SPX")
+                        finally:
+                            api.close()
+                        st.session_state["public_spot_quote"] = quote
+                        st.session_state["public_chain"] = chain
+                        st.session_state["public_expiry"] = selected_expiry
+                        raw_spot = float(quote["price"])
+                        quote_time = pd.to_datetime(quote["timestamp"], utc=True, errors="coerce")
+                        quote_age = (
+                            (pd.Timestamp.now(tz="UTC") - quote_time).total_seconds()
+                            if not pd.isna(quote_time) else None
+                        )
+                        auto_spot = (
+                            raw_spot
+                            if quote_age is not None and 0 <= quote_age <= 120
+                            else 0.0
+                        )
+                        effective_spot = spot if spot > 0 else auto_spot
+                        st.subheader("SPX underlying quote")
+                        q1, q2, q3 = st.columns(3)
+                        q1.metric("SPX spot", f"{raw_spot:,.2f}")
+                        q2.metric("Quote source", quote["price_source"])
+                        q3.metric(
+                            "Spot quote age",
+                            f"{quote_age:.0f}s" if quote_age is not None and quote_age >= 0 else "Unknown",
+                        )
+                        if auto_spot <= 0:
+                            st.warning(
+                                "SPX spot quote is stale or has no verifiable timestamp. "
+                                "It will not be used for automatic ATM analysis."
+                            )
+                        st.caption("Options chain refreshes every 60 seconds.")
+                        render_chain_panel(
+                            normalize_chain(chain),
+                            "Public.com SPX option chain · " + selected_expiry,
+                            effective_spot,
+                        )
+                    except (PublicAPIError, ValueError, TypeError, KeyError) as exc:
+                        st.warning(f"Automatic SPX chain refresh unavailable: {exc}")
+
+                live_chain_snapshot(expiry)
         except PublicAPIError as exc:
             st.error(str(exc))
         except (ValueError, TypeError, KeyError) as exc:
@@ -159,6 +251,31 @@ if chain_file is not None:
         render_chain_panel(uploaded_chain, "Uploaded options-chain snapshot", spot)
     except (ValueError, TypeError, KeyError, pd.errors.ParserError) as exc:
         st.error(f"Options-chain processing failed: {exc}")
+
+if bars_file is not None:
+    try:
+        bars = pd.read_csv(bars_file)
+        market = analyze_intraday_market(bars)
+        st.header("SPX Market Intelligence")
+        st.caption("Descriptive analysis of uploaded intraday OHLCV bars. Confirm the source, timeframe and timestamp freshness before relying on it.")
+        st.metric("Market classification", market["regime"])
+        k1, k2, k3, k4 = st.columns(4)
+        k1.metric("Last close", f"{market['last_close']:,.2f}")
+        k2.metric("RSI (14)", f"{market['rsi14']:.1f}" if market["rsi14"] is not None else "N/A")
+        k3.metric("ATR (14)", f"{market['atr14']:.2f}" if market["atr14"] is not None else "N/A")
+        k4.metric("ATR %", f"{market['atr_pct']:.3f}%" if market["atr_pct"] is not None else "N/A")
+        c1, c2, c3 = st.columns(3)
+        c1.metric("EMA 9", f"{market['ema9']:,.2f}")
+        c2.metric("EMA 20", f"{market['ema20']:,.2f}")
+        c3.metric("EMA 50", f"{market['ema50']:,.2f}")
+        l1, l2 = st.columns(2)
+        l1.metric(f"Recent support ({market['levels_lookback_bars']} bars)", f"{market['support']:,.2f}")
+        l2.metric(f"Recent resistance ({market['levels_lookback_bars']} bars)", f"{market['resistance']:,.2f}")
+        st.caption(f"Momentum: {market['momentum']} · Last bar: {market['last_timestamp']} · {market['bar_count']} valid bars")
+        st.line_chart(bars.assign(timestamp=pd.to_datetime(bars["timestamp"], utc=True)).set_index("timestamp")["close"])
+        st.info("Classification is a rule-based market description, not a directional trade recommendation.")
+    except (ValueError, TypeError, KeyError, pd.errors.ParserError) as exc:
+        st.error(f"Market-intelligence analysis failed: {exc}")
 
 st.divider()
 st.caption("Research only. Public integration is read-only; no broker order endpoint is implemented.")

@@ -87,3 +87,99 @@ def test_readiness_waits_for_spot_and_liquid_fresh_atm_quotes():
 def test_trade_log_requires_pnl():
     with pytest.raises(ValueError, match="pnl"):
         normalize_trade_log(pd.DataFrame({"status": ["win"]}))
+
+
+def test_intraday_market_analysis_identifies_bullish_trend_and_levels():
+    from zdi.analytics import analyze_intraday_market
+    close = [100 + i * 0.5 for i in range(30)]
+    bars = pd.DataFrame({
+        "timestamp": pd.date_range("2026-12-29T14:30:00Z", periods=30, freq="5min"),
+        "open": close, "high": [value + 1 for value in close],
+        "low": [value - 1 for value in close], "close": close,
+        "volume": [1000] * 30,
+    })
+    result = analyze_intraday_market(bars)
+    assert result["regime"] == "BULLISH"
+    assert result["momentum"] == "Positive"
+    assert result["support"] == pytest.approx(min(value - 1 for value in close[-20:]))
+    assert result["resistance"] == pytest.approx(max(value + 1 for value in close[-20:]))
+    assert result["rsi14"] is not None
+
+
+def test_intraday_market_analysis_rejects_insufficient_or_bad_ohlc():
+    from zdi.analytics import analyze_intraday_market
+    short = pd.DataFrame({
+        "timestamp": pd.date_range("2026-12-29", periods=10, freq="5min"),
+        "open": [100] * 10, "high": [101] * 10, "low": [99] * 10, "close": [100] * 10,
+    })
+    with pytest.raises(ValueError, match="20"):
+        analyze_intraday_market(short)
+    bad = pd.DataFrame({
+        "timestamp": pd.date_range("2026-12-29", periods=20, freq="5min"),
+        "open": [100] * 20, "high": [101] * 20, "low": [99] * 20, "close": [100] * 20,
+    })
+    bad.loc[0, "high"] = 90
+    with pytest.raises(ValueError, match="inconsistent"):
+        analyze_intraday_market(bad)
+
+
+def test_atm_straddle_move_uses_nearest_common_strike():
+    from zdi.analytics import estimate_atm_straddle_move
+    chain = pd.DataFrame({
+        "strike": [6990, 6990, 7000, 7000],
+        "option_type": ["call", "put", "call", "put"],
+        "bid": [12, 10, 15, 14], "ask": [14, 12, 17, 16],
+    })
+    result = estimate_atm_straddle_move(chain, 7001)
+    assert result["available"]
+    assert result["strike"] == 7000
+    assert result["move_points"] == pytest.approx(31)
+
+
+
+def test_sampled_quote_candles_aggregate_poll_prices():
+    from zdi.analytics import build_sampled_candles
+
+    samples = pd.DataFrame({
+        "timestamp": pd.to_datetime([
+            "2026-12-29T15:00:05Z", "2026-12-29T15:00:20Z",
+            "2026-12-29T15:01:05Z",
+        ]),
+        "price": [7000, 7002, 7001],
+    })
+    candles = build_sampled_candles(samples)
+    assert len(candles) == 2
+    assert candles.loc[0, "open"] == 7000
+    assert candles.loc[0, "high"] == 7002
+    assert candles.loc[0, "low"] == 7000
+    assert candles.loc[0, "close"] == 7002
+
+
+def test_gamma_levels_require_fresh_liquid_quotes_and_find_walls():
+    from zdi.analytics import summarize_gamma_levels
+
+    chain = pd.DataFrame({
+        "strike": [6990, 7000, 7010, 7020],
+        "option_type": ["put", "call", "put", "call"],
+        "gex_proxy": [-10.0, 20.0, -20.0, 5.0],
+        "quote_valid": [True] * 4,
+        "quote_fresh": [True, True, True, False],
+        "liquid_enough": [True] * 4,
+    })
+    result = summarize_gamma_levels(chain, 7002)
+    assert result["available"]
+    assert result["call_wall"] == 7000
+    assert result["put_wall"] == 7010
+    assert result["gamma_flip"] == pytest.approx(7005.0)
+    assert result["contract_count"] == 3
+
+
+def test_gamma_levels_wait_when_quotes_are_not_fresh():
+    from zdi.analytics import summarize_gamma_levels
+
+    chain = pd.DataFrame({
+        "strike": [7000], "option_type": ["call"], "gex_proxy": [1.0],
+        "quote_valid": [True], "quote_fresh": [False], "liquid_enough": [True],
+    })
+    result = summarize_gamma_levels(chain, 7000)
+    assert not result["available"]

@@ -49,3 +49,10 @@ TradingView's terms restrict automated extraction, undocumented endpoints, and n
 - No naked short calls or puts in future strategy modules.
 - Missing or stale timestamps remain visible; unknown freshness is never labelled live.
 - The discussed $5,000 capital budget and $2,000 daily-loss limit are provisional research inputs, not active execution controls.
+
+
+## Live SPX tape and gamma levels
+
+When the Public.com panel is enabled, the dashboard polls the read-only SPX index quote every 15 seconds and aggregates the observed prices into local one-minute OHLC bars. These are **sampled quote bars**, not historical candles supplied by Public and not a complete exchange tick feed. They contain no volume. The first regime classification appears after 20 one-minute bars; quote polling pauses when the provider timestamp is stale or unavailable.
+
+The options-chain panel also reports an OI-based gamma exposure proxy, approximate cumulative-GEX zero crossing ("gamma flip"), call wall and put wall when enough fresh, liquid contracts are available. This is a transparent convention, not a dealer-position estimate: open interest alone does not identify whether customers or dealers are long or short. Levels are diagnostic context, not trade signals.

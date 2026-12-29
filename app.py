@@ -4,13 +4,19 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
-from zdi.analytics import prepare_chain, summarize_chain, summarize_trades, trade_type_breakdown
+from zdi.analytics import (
+    assess_market_readiness,
+    prepare_chain,
+    summarize_chain,
+    summarize_trades,
+    trade_type_breakdown,
+)
 from zdi.ingestion import normalize_chain, normalize_trade_log
 from zdi.public_data import PublicAPIError, PublicMarketDataClient, load_public_credentials
 
 st.set_page_config(page_title="ZeroDTE Intelligence", page_icon="📈", layout="wide")
 st.title("ZeroDTE Intelligence")
-st.caption("Standalone SPX/SPXW research dashboard · MVP 0.2 · Read-only market data")
+st.caption("Standalone SPX/SPXW research dashboard · MVP 0.3 · Read-only market data")
 
 with st.sidebar:
     st.header("Market data")
@@ -20,7 +26,46 @@ with st.sidebar:
     st.header("Upload data")
     trade_file = st.file_uploader("Historical trade log (CSV)", type=["csv"])
     chain_file = st.file_uploader("Options chain snapshot (CSV)", type=["csv"])
-    spot = st.number_input("SPX spot for GEX proxy", min_value=0.0, value=0.0, step=1.0)
+    spot = st.number_input("Current SPX spot (manual input)", min_value=0.0, value=0.0, step=1.0)
+
+def render_chain_panel(raw_chain: pd.DataFrame, source_label: str, current_spot: float) -> None:
+    prepared = prepare_chain(raw_chain, current_spot if current_spot > 0 else None)
+    readiness = assess_market_readiness(prepared, current_spot if current_spot > 0 else None)
+    st.subheader(source_label)
+    st.caption("Freshness limit: 120 seconds · ATM range: within 1.5% of entered SPX spot · Liquidity screen: spread ≤10%, volume ≥1 and open interest ≥1.")
+    st.metric("Market data readiness", readiness["status"])
+    st.info(readiness["reason"])
+    a, b, c, d = st.columns(4)
+    a.metric("Contracts", f"{len(prepared):,}")
+    b.metric("Fresh quotes", f"{readiness['fresh_contracts']:,}")
+    c.metric("ATM-range contracts", f"{readiness['atm_contracts']:,}")
+    d.metric("Fresh & liquid ATM", f"{readiness['liquid_atm_contracts']:,}")
+    if current_spot <= 0:
+        st.warning("Enter the current SPX spot in the sidebar to identify ATM strikes and calculate the GEX proxy.")
+    atm = prepared.loc[prepared["is_atm_range"]].copy()
+    if not atm.empty:
+        st.markdown("**ATM-range contracts (within 1.5% of spot)**")
+        st.dataframe(
+            atm.sort_values(["strike", "option_type"])[[
+                "symbol", "strike", "option_type", "bid", "ask", "spread_pct",
+                "volume", "open_interest", "delta", "gamma", "iv",
+                "quote_age_seconds", "quote_fresh", "liquid_enough",
+            ]],
+            use_container_width=True, hide_index=True,
+        )
+    else:
+        st.caption("No ATM-range contracts to display until a spot price is entered.")
+    stats = summarize_chain(prepared)
+    x1, x2, x3 = st.columns(3)
+    x1.metric("Valid quote structures", f"{stats['valid_quotes']:,}")
+    x2.metric("Invalid quote structures", f"{stats['invalid_quotes']:,}")
+    x3.metric("Median quoted spread", f"{stats['median_spread_pct']:.1%}" if stats["median_spread_pct"] is not None else "N/A")
+    if current_spot > 0 and prepared["gex_proxy"].notna().any():
+        st.markdown("**OI-based GEX proxy by strike**")
+        st.bar_chart(atm.groupby(["strike", "option_type"])["gex_proxy"].sum().unstack(fill_value=0))
+    with st.expander("Full normalized chain"):
+        st.dataframe(prepared, use_container_width=True, hide_index=True)
+    st.caption("READY FOR ANALYSIS means only that basic data checks passed. It is not a trade signal or execution approval.")
 
 if use_public:
     public_secret, public_account = load_public_credentials()
@@ -53,16 +98,7 @@ if use_public:
                     st.session_state["public_expiry"] = expiry
             if "public_chain" in st.session_state:
                 live = normalize_chain(st.session_state["public_chain"])
-                st.subheader("Public.com SPX option chain · " + st.session_state["public_expiry"])
-                st.caption("Source: Public.com. Verify quote timestamps and spreads before using this snapshot.")
-                st.dataframe(prepare_chain(live, spot if spot > 0 else None), use_container_width=True, hide_index=True)
-                if "bid_timestamp" in live.columns:
-                    stamps = pd.to_datetime(pd.concat([live["bid_timestamp"], live["ask_timestamp"]]), errors="coerce", utc=True).dropna()
-                    if stamps.empty:
-                        st.warning("Quote freshness is unknown because Public returned no usable bid/ask timestamps.")
-                    else:
-                        age = (pd.Timestamp.now(tz="UTC") - stamps.max()).total_seconds()
-                        st.metric("Newest bid/ask timestamp age", f"{max(age, 0):.0f}s")
+                render_chain_panel(live, "Public.com SPX option chain · " + st.session_state["public_expiry"], spot)
         except PublicAPIError as exc:
             st.error(str(exc))
         except (ValueError, TypeError, KeyError) as exc:
@@ -97,22 +133,8 @@ else:
 
 if chain_file is not None:
     try:
-        chain = normalize_chain(pd.read_csv(chain_file))
-        prepared = prepare_chain(chain, spot if spot > 0 else None)
-        stats = summarize_chain(prepared)
-        st.divider()
-        st.subheader("Options-chain snapshot")
-        c1, c2, c3, c4 = st.columns(4)
-        c1.metric("Contracts", f"{stats['contracts']:,}")
-        c2.metric("Valid quotes", f"{stats['valid_quotes']:,}")
-        c3.metric("Invalid quotes", f"{stats['invalid_quotes']:,}")
-        c4.metric("Median relative spread", f"{stats['median_spread_pct']:.1%}" if stats["median_spread_pct"] is not None else "N/A")
-        if stats["net_gex_proxy"] is not None:
-            st.metric("OI-based net GEX proxy", f"${stats['net_gex_proxy']:,.0f}")
-        st.warning("GEX is an OI-based heuristic with call-positive / put-negative signs; it is not observed dealer positioning.")
-        if spot > 0:
-            st.bar_chart(prepared.groupby(["strike", "option_type"])["gex_proxy"].sum().unstack(fill_value=0))
-        st.dataframe(prepared, use_container_width=True, hide_index=True)
+        uploaded_chain = normalize_chain(pd.read_csv(chain_file))
+        render_chain_panel(uploaded_chain, "Uploaded options-chain snapshot", spot)
     except (ValueError, TypeError, KeyError, pd.errors.ParserError) as exc:
         st.error(f"Options-chain processing failed: {exc}")
 

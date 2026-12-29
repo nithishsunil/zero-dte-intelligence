@@ -87,3 +87,46 @@ def test_readiness_waits_for_spot_and_liquid_fresh_atm_quotes():
 def test_trade_log_requires_pnl():
     with pytest.raises(ValueError, match="pnl"):
         normalize_trade_log(pd.DataFrame({"status": ["win"]}))
+
+
+def test_intraday_market_analysis_identifies_bullish_trend_and_levels():
+    from zdi.analytics import analyze_intraday_market
+    close = [100 + i * 0.5 for i in range(30)]
+    bars = pd.DataFrame({
+        "timestamp": pd.date_range("2026-12-29T14:30:00Z", periods=30, freq="5min"),
+        "open": close, "high": [value + 1 for value in close],
+        "low": [value - 1 for value in close], "close": close,
+        "volume": [1000] * 30,
+    })
+    result = analyze_intraday_market(bars)
+    assert result["regime"] == "BULLISH"
+    assert result["momentum"] == "Positive"
+    assert result["support"] == pytest.approx(min(value - 1 for value in close[-20:]))
+    assert result["resistance"] == pytest.approx(max(value + 1 for value in close[-20:]))
+    assert result["rsi14"] is not None
+
+
+def test_intraday_market_analysis_rejects_insufficient_or_bad_ohlc():
+    from zdi.analytics import analyze_intraday_market
+    short = pd.DataFrame({
+        "timestamp": pd.date_range("2026-12-29", periods=10, freq="5min"),
+        "open": [100] * 10, "high": [101] * 10, "low": [99] * 10, "close": [100] * 10,
+    })
+    with pytest.raises(ValueError, match="20"):
+        analyze_intraday_market(short)
+    short.loc[0, "high"] = 90
+    with pytest.raises(ValueError, match="inconsistent"):
+        analyze_intraday_market(pd.concat([short] * 2, ignore_index=True))
+
+
+def test_atm_straddle_move_uses_nearest_common_strike():
+    from zdi.analytics import estimate_atm_straddle_move
+    chain = pd.DataFrame({
+        "strike": [6990, 6990, 7000, 7000],
+        "option_type": ["call", "put", "call", "put"],
+        "bid": [12, 10, 15, 14], "ask": [14, 12, 17, 16],
+    })
+    result = estimate_atm_straddle_move(chain, 7001)
+    assert result["available"]
+    assert result["strike"] == 7000
+    assert result["move_points"] == pytest.approx(31)

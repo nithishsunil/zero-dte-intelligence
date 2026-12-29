@@ -200,7 +200,7 @@ def analyze_intraday_market(
         regime, momentum = "NEUTRAL / MIXED", "Mixed"
     atr_value = float(atr.iloc[-1]) if pd.notna(atr.iloc[-1]) else None
     return {
-        "bar_count": int(len(data)),
+        "bar_count": len(data),
         "last_timestamp": last["timestamp"].isoformat(),
         "last_close": float(last["close"]),
         "ema9": float(last["ema9"]),
@@ -213,7 +213,7 @@ def analyze_intraday_market(
         "momentum": momentum,
         "support": float(recent["low"].min()),
         "resistance": float(recent["high"].max()),
-        "levels_lookback_bars": int(len(recent)),
+        "levels_lookback_bars": len(recent),
     }
 
 

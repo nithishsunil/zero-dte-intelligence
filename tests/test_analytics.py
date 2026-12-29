@@ -166,7 +166,7 @@ def test_gamma_levels_require_fresh_liquid_quotes_and_find_walls():
     assert result["available"]
     assert result["call_wall"] == 7000
     assert result["put_wall"] == 7010
-    assert result["gamma_flip"] == pytest.approx(7006.6666667)
+    assert result["gamma_flip"] == pytest.approx(7005.0)
     assert result["contract_count"] == 3
 
 

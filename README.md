@@ -13,9 +13,19 @@ The dashboard includes a read-only SPX index-options connector:
 
 Set these server-side environment secrets (never commit them):
 - `PUBLIC_SECRET_KEY`: Public API secret key.
-- `PUBLIC_ACCOUNT_ID`: account ID returned by Public Get Accounts.
+- `PUBLIC_ACCOUNT_NUMBER`: account number used by the Public market-data endpoints.
 
 The connector exchanges the secret for a short-lived access token server-side. Public documents its option-expiration and option-chain endpoints as supporting INDEX instruments. Confirm your account has the marketdata scope and SPX index-options entitlement.
+
+For local development, create an **untracked** `auth.properties` file in the repository root:
+
+```properties
+[PUBLIC]
+PUBLIC_SECRET_KEY = "your-public-secret"
+PUBLIC_ACCOUNT_NUMBER = "your-public-account-number"
+```
+
+The loader reads this file automatically. Environment variables take precedence and support GitHub Actions. Both `PUBLIC_ACCOUNT_NUMBER` and the older `PUBLIC_ACCOUNT_ID` environment/property alias are accepted. The file is ignored by Git; never commit it or share its contents. The optional `[TRADINGVIEW]` section is not read by ZDI.
 
 ## Run locally
 

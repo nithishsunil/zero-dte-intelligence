@@ -63,12 +63,10 @@ def evaluate_vertical_spreads(
         side = "put"
         strategy = "BULL PUT CREDIT SPREAD"
         short_mask = data["option_type"].eq("put") & data["strike"].lt(spot)
-        long_direction = -1
     else:
         side = "call"
         strategy = "BEAR CALL CREDIT SPREAD"
         short_mask = data["option_type"].eq("call") & data["strike"].gt(spot)
-        long_direction = 1
 
     shorts = data.loc[short_mask].copy()
     shorts["abs_delta"] = shorts["delta"].abs()
@@ -135,7 +133,7 @@ def evaluate_vertical_spreads(
 
     candidates.sort(key=lambda item: (
         item["delta_distance_from_target"],
-        item["risk_reward"],
+        -item["risk_reward"],
         item["max_loss"],
     ))
     for index, item in enumerate(candidates, start=1):

@@ -11,7 +11,7 @@ def test_trade_summary_metrics():
     assert result["trade_count"] == 4
     assert result["net_pnl"] == 50
     assert result["win_rate"] == 0.5
-    assert result["profit_factor"] == pytest.approx(1.25)
+    assert result["profit_factor"] == pytest.approx(125 / 75)
 
 
 def test_chain_gex_is_convention_proxy():

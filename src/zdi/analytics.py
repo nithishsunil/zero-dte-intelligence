@@ -60,7 +60,7 @@ def summarize_chain(chain: pd.DataFrame) -> dict[str, float | int | None]:
     ).dropna()
     exposure = chain["gex_proxy"].replace([np.inf, -np.inf], np.nan).dropna()
     return {
-        "contracts": int(len(chain)),
+        "contracts": len(chain),
         "valid_quotes": int(chain["quote_valid"].sum()),
         "invalid_quotes": int((~chain["quote_valid"]).sum()),
         "median_spread_pct": float(spreads.median()) if len(spreads) else None,

@@ -2,45 +2,48 @@
 
 Standalone SPX/SPXW 0DTE analytics. This repository has **no ScanGrok dependency**.
 
-## First milestone: useful results quickly
-- Upload and analyze a historical trade-log CSV.
-- Upload an options-chain CSV and inspect quote quality.
-- Display provider Greeks and an explicitly-labelled OI-based gamma-exposure proxy.
-- Explore results in a Streamlit dashboard.
+## Public.com live market data
 
-This is research software, not an execution system. It does not connect to a broker or place orders.
+The dashboard includes a read-only SPX index-options connector:
+- Discover available SPX expirations.
+- Retrieve calls and puts, OSI symbols, bid/ask, volume, open interest, and chain Greeks.
+- Retain provider bid/ask timestamps and display quote age when timestamps are available.
+- Fetch only on user request; short-lived cache prevents unnecessary repeat requests.
+- No order placement, portfolio access, or broker execution code is included.
+
+Set these server-side environment secrets (never commit them):
+- `PUBLIC_SECRET_KEY`: Public API secret key.
+- `PUBLIC_ACCOUNT_NUMBER`: account number used by the Public market-data endpoints.
+
+The connector exchanges the secret for a short-lived access token server-side. Public documents its option-expiration and option-chain endpoints as supporting INDEX instruments. Confirm your account has the marketdata scope and SPX index-options entitlement.
+
+For local development, create an **untracked** `auth.properties` file in the repository root:
+
+```properties
+[PUBLIC]
+PUBLIC_SECRET_KEY = "your-public-secret"
+PUBLIC_ACCOUNT_NUMBER = "your-public-account-number"
+```
+
+The loader reads this file automatically. Environment variables take precedence and support GitHub Actions. Both `PUBLIC_ACCOUNT_NUMBER` and the older `PUBLIC_ACCOUNT_ID` environment/property alias are accepted. The file is ignored by Git; never commit it or share its contents. The optional `[TRADINGVIEW]` section is not read by ZDI.
 
 ## Run locally
+
 ```bash
 python -m venv .venv
-# Windows: .venv\Scripts\activate
+# Windows: .venv\\Scripts\\activate
 # macOS/Linux: source .venv/bin/activate
 pip install -e ".[dev]"
 streamlit run app.py
 ```
 
-## Trade log
-Upload CSV with a `pnl` column. Common optional fields: `type`, `description`, `status`, `openDate`, `closeDate`, `expiration`, `quantity`, `risk`, `ror`, `returnPct`, `underlyingOpen`, `underlyingClose`.
+## TradingView
 
-## Options chain
-Required columns: `symbol, expiration, strike, option_type, bid, ask, iv, delta, gamma, open_interest, volume`.
-
-- `option_type`: `call` or `put`
-- `iv`: decimal (0.20 means 20%)
-- `delta` and `gamma`: provider-supplied values
-- `bid` / `ask`: option price per share
-
-The GEX display uses gamma × open interest × 100 × spot² × 1% and a call-positive/put-negative convention. **This is a heuristic, not actual dealer positioning. Open interest alone cannot reveal dealer inventory or its sign.**
+TradingView's terms restrict automated extraction, undocumented endpoints, and non-display use of its market data. ZDI will not automate access using TV_SESSIONID / TV_SESSIONID_SIGN or use TradingView data for strategy logic unless an explicitly authorized interface and license are confirmed. Use TradingView manually for chart review.
 
 ## Guardrails
-- No live feed is connected yet; do not mistake uploaded snapshots for real-time data.
-- No naked short calls or puts.
-- No automatic order placement.
-- Future decisions must reject stale/wide quotes and retain timestamped input snapshots.
-- The previously discussed $5,000 capital budget and $2,000 daily-loss limit are provisional configuration inputs, not enabled execution controls.
 
-## Next increments
-1. Confirm SPX/SPXW data provider, fields, timestamps, and entitlement.
-2. Independently validate IV/Greeks and expiry handling.
-3. Add expected move, gamma flip, key levels, and explainable regime.
-4. Add defined-risk strategy evaluation, replay, and paper tracking.
+- No order placement or automatic execution.
+- No naked short calls or puts in future strategy modules.
+- Missing or stale timestamps remain visible; unknown freshness is never labelled live.
+- The discussed $5,000 capital budget and $2,000 daily-loss limit are provisional research inputs, not active execution controls.

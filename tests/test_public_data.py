@@ -4,9 +4,11 @@ import pytest
 from zdi import public_data
 from zdi.public_data import PublicAPIError, PublicMarketDataClient, load_public_credentials
 
+
 def client_for(handler):
     session = httpx.Client(transport=httpx.MockTransport(handler), base_url="https://api.public.com")
     return PublicMarketDataClient("secret", "account", http_client=session)
+
 
 def test_chain_maps_calls_puts_and_greeks():
     def handler(request):
@@ -26,6 +28,7 @@ def test_chain_maps_calls_puts_and_greeks():
     assert set(chain.option_type) == {"call", "put"}
     assert chain.source.eq("Public.com").all()
 
+
 def test_expirations_are_sorted_and_use_index_instrument():
     def handler(request):
         if request.url.path.endswith("access-tokens"):
@@ -33,6 +36,7 @@ def test_expirations_are_sorted_and_use_index_instrument():
         assert request.url.path.endswith("option-expirations")
         return httpx.Response(200, json={"expirations": ["2027-01-01", "2026-12-30"]})
     assert client_for(handler).get_expirations() == ["2026-12-30", "2027-01-01"]
+
 
 def test_missing_credentials_fails_closed(monkeypatch):
     monkeypatch.delenv("PUBLIC_SECRET_KEY", raising=False)

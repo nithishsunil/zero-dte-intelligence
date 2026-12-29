@@ -248,3 +248,77 @@ def estimate_atm_straddle_move(
         "upper_level": spot + straddle,
         "method": "Nearest-ATM call + put midpoint (premium-based proxy)",
     }
+
+
+def build_sampled_candles(
+    samples: pd.DataFrame, *, interval: str = "1min"
+) -> pd.DataFrame:
+    """Aggregate timestamped spot-quote polls into explicitly sampled OHLC bars.
+
+    These are locally sampled candles, not provider-supplied historical candles.
+    Each input row needs timestamp and price; duplicate timestamps are removed.
+    """
+    required = {"timestamp", "price"}
+    missing = sorted(required - set(samples.columns))
+    if missing:
+        raise ValueError(f"Quote samples missing required columns: {', '.join(missing)}")
+    data = samples.copy()
+    data["timestamp"] = pd.to_datetime(data["timestamp"], errors="coerce", utc=True)
+    data["price"] = pd.to_numeric(data["price"], errors="coerce")
+    data = data.dropna(subset=["timestamp", "price"])
+    data = data.loc[data["price"].gt(0)].sort_values("timestamp")
+    data = data.drop_duplicates("timestamp").set_index("timestamp")
+    if data.empty:
+        return pd.DataFrame(columns=["open", "high", "low", "close"])
+    candles = data["price"].resample(interval).ohlc().dropna()
+    candles.index.name = "timestamp"
+    return candles.reset_index()
+
+
+def summarize_gamma_levels(chain: pd.DataFrame, spot: float) -> dict[str, object]:
+    """Return OI-based call/put walls and an approximate cumulative-GEX zero.
+
+    Uses the project's transparent call-positive / put-negative GEX proxy.
+    This is not a dealer-position model; open interest does not reveal who is
+    long or short each contract. Only valid, fresh, liquid quotes are included.
+    """
+    if spot <= 0:
+        return {"available": False, "reason": "A positive SPX spot is required."}
+    required = {"strike", "option_type", "gex_proxy", "quote_valid", "quote_fresh", "liquid_enough"}
+    if not required.issubset(chain.columns):
+        return {"available": False, "reason": "Freshness and liquidity fields are required for GEX levels."}
+    data = chain.loc[
+        chain["quote_valid"] & chain["quote_fresh"] & chain["liquid_enough"]
+    ].copy()
+    data["strike"] = pd.to_numeric(data["strike"], errors="coerce")
+    data["gex_proxy"] = pd.to_numeric(data["gex_proxy"], errors="coerce")
+    data = data.dropna(subset=["strike", "gex_proxy"])
+    if data.empty:
+        return {"available": False, "reason": "No fresh, liquid contracts are available for GEX analysis."}
+    calls = data.loc[data["option_type"].eq("call")].groupby("strike")["gex_proxy"].sum()
+    puts = data.loc[data["option_type"].eq("put")].groupby("strike")["gex_proxy"].sum()
+    by_strike = data.groupby("strike")["gex_proxy"].sum().sort_index()
+    cumulative = by_strike.cumsum()
+    crossings = []
+    strikes = cumulative.index.to_list()
+    values = cumulative.to_list()
+    for index in range(1, len(values)):
+        left, right = values[index - 1], values[index]
+        if left == 0:
+            crossings.append(float(strikes[index - 1]))
+        elif left * right < 0:
+            fraction = abs(left) / (abs(left) + abs(right))
+            crossings.append(float(strikes[index - 1] + fraction * (strikes[index] - strikes[index - 1])))
+    gamma_flip = min(crossings, key=lambda level: abs(level - spot)) if crossings else None
+    call_wall = float(calls.idxmax()) if not calls.empty and calls.max() > 0 else None
+    put_wall = float(puts.idxmin()) if not puts.empty and puts.min() < 0 else None
+    return {
+        "available": True,
+        "gamma_flip": gamma_flip,
+        "call_wall": call_wall,
+        "put_wall": put_wall,
+        "net_gex_proxy": float(by_strike.sum()),
+        "contract_count": int(len(data)),
+        "by_strike": by_strike.rename("gex_proxy").reset_index(),
+        "method": "Fresh/liquid OI-based proxy; calls positive, puts negative; cumulative zero-crossing.",
+    }

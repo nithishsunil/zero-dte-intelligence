@@ -1,6 +1,6 @@
 import httpx
 import pytest
-from zdi.public_data import PublicAPIError, PublicMarketDataClient
+from zdi.public_data import PublicAPIError, PublicMarketDataClient, load_public_credentials
 
 def client_for(handler):
     session = httpx.Client(transport=httpx.MockTransport(handler), base_url="https://api.public.com")
@@ -37,3 +37,28 @@ def test_missing_credentials_fails_closed(monkeypatch):
     monkeypatch.delenv("PUBLIC_ACCOUNT_ID", raising=False)
     with pytest.raises(PublicAPIError, match="PUBLIC_SECRET_KEY"):
         PublicMarketDataClient()
+
+
+def test_loads_local_auth_properties_and_strips_quotes(tmp_path, monkeypatch):
+    import zdi.public_data as public_data
+
+    monkeypatch.delenv("PUBLIC_SECRET_KEY", raising=False)
+    monkeypatch.delenv("PUBLIC_ACCOUNT_NUMBER", raising=False)
+    monkeypatch.delenv("PUBLIC_ACCOUNT_ID", raising=False)
+    package_file = tmp_path / "src" / "zdi" / "public_data.py"
+    package_file.parent.mkdir(parents=True)
+    package_file.write_text("", encoding="utf-8")
+    (tmp_path / "auth.properties").write_text(
+        '[PUBLIC]\\nPUBLIC_SECRET_KEY = "secret-value"\\nPUBLIC_ACCOUNT_NUMBER = "acct-123"\\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(public_data, "__file__", str(package_file))
+    assert load_public_credentials() == ("secret-value", "acct-123")
+
+
+def test_environment_credentials_take_precedence(monkeypatch, tmp_path):
+    import zdi.public_data as public_data
+
+    monkeypatch.setenv("PUBLIC_SECRET_KEY", "env-secret")
+    monkeypatch.setenv("PUBLIC_ACCOUNT_NUMBER", "env-account")
+    assert load_public_credentials() == ("env-secret", "env-account")

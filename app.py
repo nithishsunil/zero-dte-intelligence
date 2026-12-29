@@ -15,6 +15,7 @@ from zdi.analytics import (
     summarize_trades,
     trade_type_breakdown,
 )
+from zdi.strategy import evaluate_vertical_spreads
 from zdi.ingestion import normalize_chain, normalize_trade_log
 from zdi.public_data import PublicAPIError, PublicMarketDataClient, load_public_credentials
 
@@ -37,6 +38,7 @@ with st.sidebar:
 def render_chain_panel(raw_chain: pd.DataFrame, source_label: str, current_spot: float) -> None:
     prepared = prepare_chain(raw_chain, current_spot if current_spot > 0 else None)
     readiness = assess_market_readiness(prepared, current_spot if current_spot > 0 else None)
+    st.session_state["prepared_chain"] = prepared
     st.subheader(source_label)
     st.caption("Freshness limit: 120 seconds · ATM range: within 1.5% of entered SPX spot · Liquidity screen: spread ≤10%, volume ≥1 and open interest ≥1.")
     st.metric("Market data readiness", readiness["status"])
@@ -119,6 +121,7 @@ if use_public:
                 c2.metric("Quote age", f"{age:.0f}s" if age is not None and age >= 0 else "Unknown")
                 c3.metric("Polling", "Every 15 seconds")
                 if age is None or age < 0 or age > 120:
+                    st.session_state.pop("market_snapshot", None)
                     st.warning("Public SPX quote is stale or has no usable timestamp. Sampled bars are paused.")
                     return
                 samples = st.session_state.get("spx_quote_samples", [])
@@ -138,6 +141,7 @@ if use_public:
                     st.line_chart(candles.set_index("timestamp")[["close"]])
                     if len(candles) >= 20:
                         market = analyze_intraday_market(candles)
+                        st.session_state["market_snapshot"] = market
                         st.metric("Sampled market bias", market["regime"])
                         m1, m2, m3 = st.columns(3)
                         m1.metric("RSI (14)", f"{market['rsi14']:.1f}" if market["rsi14"] is not None else "N/A")
@@ -162,7 +166,6 @@ if use_public:
             if not expirations:
                 st.warning("Public returned no SPX expirations for this account.")
             else:
-                expiry = st.selectbox("SPX expiration", expirations)
                 expiry = st.selectbox("SPX expiration", expirations)
 
                 @st.fragment(run_every="60s")
@@ -276,6 +279,21 @@ if bars_file is not None:
         st.info("Classification is a rule-based market description, not a directional trade recommendation.")
     except (ValueError, TypeError, KeyError, pd.errors.ParserError) as exc:
         st.error(f"Market-intelligence analysis failed: {exc}")
+
+if st.session_state.get("prepared_chain") is not None and st.session_state.get("market_snapshot") is not None:
+    st.header("Directional 0DTE setup evaluator")
+    setup = evaluate_vertical_spreads(
+        st.session_state["prepared_chain"],
+        st.session_state["market_snapshot"],
+        float(st.session_state["market_snapshot"]["last_close"]),
+    )
+    st.caption("Research candidates only · conservative bid/ask pricing · defined-risk verticals · no orders.")
+    if setup["status"] == "CANDIDATES":
+        st.success(f"{setup['candidate_count']} candidate spread(s) passed the current filters.")
+        st.dataframe(pd.DataFrame(setup["candidates"]), use_container_width=True, hide_index=True)
+        st.info(setup["reason"])
+    else:
+        st.warning(f"WAIT — {setup['reason']}")
 
 st.divider()
 st.caption("Research only. Public integration is read-only; no broker order endpoint is implemented.")

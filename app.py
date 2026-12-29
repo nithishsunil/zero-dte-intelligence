@@ -5,7 +5,7 @@ import pandas as pd
 import streamlit as st
 from zdi.analytics import prepare_chain, summarize_chain, summarize_trades, trade_type_breakdown
 from zdi.ingestion import normalize_chain, normalize_trade_log
-from zdi.public_data import PublicAPIError, PublicMarketDataClient
+from zdi.public_data import PublicAPIError, PublicMarketDataClient, load_public_credentials
 
 st.set_page_config(page_title="ZeroDTE Intelligence", page_icon="📈", layout="wide")
 st.title("ZeroDTE Intelligence")
@@ -14,7 +14,7 @@ st.caption("Standalone SPX/SPXW research dashboard · MVP 0.2 · Read-only marke
 with st.sidebar:
     st.header("Market data")
     use_public = st.checkbox("Connect to Public.com SPX chain", value=False)
-    st.caption("Configure PUBLIC_SECRET_KEY and PUBLIC_ACCOUNT_ID as server secrets.")
+    st.caption("Local: auth.properties · GitHub Actions: repository secrets.")
     st.divider()
     st.header("Upload data")
     trade_file = st.file_uploader("Historical trade log (CSV)", type=["csv"])
@@ -22,8 +22,9 @@ with st.sidebar:
     spot = st.number_input("SPX spot for GEX proxy", min_value=0.0, value=0.0, step=1.0)
 
 if use_public:
-    if not os.getenv("PUBLIC_SECRET_KEY") or not os.getenv("PUBLIC_ACCOUNT_ID"):
-        st.error("Public credentials are not configured. Add PUBLIC_SECRET_KEY and PUBLIC_ACCOUNT_ID to the server environment.")
+    public_secret, public_account = load_public_credentials()
+    if not public_secret or not public_account:
+        st.error("Public credentials are not configured. Add a [PUBLIC] section to local auth.properties or configure PUBLIC_SECRET_KEY and PUBLIC_ACCOUNT_NUMBER as server secrets.")
     else:
         try:
             @st.cache_data(ttl=20, show_spinner=False)

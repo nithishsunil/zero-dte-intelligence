@@ -114,9 +114,13 @@ def test_intraday_market_analysis_rejects_insufficient_or_bad_ohlc():
     })
     with pytest.raises(ValueError, match="20"):
         analyze_intraday_market(short)
-    short.loc[0, "high"] = 90
+    bad = pd.DataFrame({
+        "timestamp": pd.date_range("2026-12-29", periods=20, freq="5min"),
+        "open": [100] * 20, "high": [101] * 20, "low": [99] * 20, "close": [100] * 20,
+    })
+    bad.loc[0, "high"] = 90
     with pytest.raises(ValueError, match="inconsistent"):
-        analyze_intraday_market(pd.concat([short] * 2, ignore_index=True))
+        analyze_intraday_market(bad)
 
 
 def test_atm_straddle_move_uses_nearest_common_strike():

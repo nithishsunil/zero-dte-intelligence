@@ -17,6 +17,7 @@ from zdi.analytics import (
 )
 from zdi.ingestion import normalize_chain, normalize_trade_log
 from zdi.public_data import PublicAPIError, PublicMarketDataClient, load_public_credentials
+from zdi.strategy import evaluate_vertical_spreads
 
 st.set_page_config(page_title="ZeroDTE Intelligence", page_icon="📈", layout="wide")
 st.title("ZeroDTE Intelligence")
@@ -37,6 +38,7 @@ with st.sidebar:
 def render_chain_panel(raw_chain: pd.DataFrame, source_label: str, current_spot: float) -> None:
     prepared = prepare_chain(raw_chain, current_spot if current_spot > 0 else None)
     readiness = assess_market_readiness(prepared, current_spot if current_spot > 0 else None)
+    st.session_state["prepared_chain"] = prepared
     st.subheader(source_label)
     st.caption("Freshness limit: 120 seconds · ATM range: within 1.5% of entered SPX spot · Liquidity screen: spread ≤10%, volume ≥1 and open interest ≥1.")
     st.metric("Market data readiness", readiness["status"])
@@ -94,6 +96,16 @@ def render_chain_panel(raw_chain: pd.DataFrame, source_label: str, current_spot:
             st.caption(gamma["reason"])
     with st.expander("Full normalized chain"):
         st.dataframe(prepared, use_container_width=True, hide_index=True)
+    market_snapshot = st.session_state.get("market_snapshot")
+    if current_spot > 0 and market_snapshot is not None:
+        st.markdown("**Directional setup evaluation**")
+        setup = evaluate_vertical_spreads(prepared, market_snapshot, current_spot)
+        if setup["status"] == "CANDIDATES":
+            st.success(f"{setup['candidate_count']} defined-risk candidate(s) passed the current filters.")
+            st.dataframe(pd.DataFrame(setup["candidates"]), use_container_width=True, hide_index=True)
+            st.info(setup["reason"])
+        else:
+            st.warning(f"WAIT — {setup['reason']}")
     st.caption("READY FOR ANALYSIS means only that basic data checks passed. It is not a trade signal or execution approval.")
 
 if use_public:
@@ -119,6 +131,7 @@ if use_public:
                 c2.metric("Quote age", f"{age:.0f}s" if age is not None and age >= 0 else "Unknown")
                 c3.metric("Polling", "Every 15 seconds")
                 if age is None or age < 0 or age > 120:
+                    st.session_state.pop("market_snapshot", None)
                     st.warning("Public SPX quote is stale or has no usable timestamp. Sampled bars are paused.")
                     return
                 samples = st.session_state.get("spx_quote_samples", [])
@@ -138,12 +151,14 @@ if use_public:
                     st.line_chart(candles.set_index("timestamp")[["close"]])
                     if len(candles) >= 20:
                         market = analyze_intraday_market(candles)
+                        st.session_state["market_snapshot"] = market
                         st.metric("Sampled market bias", market["regime"])
                         m1, m2, m3 = st.columns(3)
                         m1.metric("RSI (14)", f"{market['rsi14']:.1f}" if market["rsi14"] is not None else "N/A")
                         m2.metric("EMA 9 / 20", f"{market['ema9']:,.1f} / {market['ema20']:,.1f}")
                         m3.metric("ATR (14)", f"{market['atr14']:.2f}" if market["atr14"] is not None else "N/A")
                     else:
+                        st.session_state.pop("market_snapshot", None)
                         st.info(f"Need 20 one-minute bars for the first regime read; currently {len(candles)}.")
             except (PublicAPIError, ValueError, TypeError, KeyError) as exc:
                 st.warning(f"Live SPX polling unavailable: {exc}")
@@ -162,7 +177,6 @@ if use_public:
             if not expirations:
                 st.warning("Public returned no SPX expirations for this account.")
             else:
-                expiry = st.selectbox("SPX expiration", expirations)
                 expiry = st.selectbox("SPX expiration", expirations)
 
                 @st.fragment(run_every="60s")

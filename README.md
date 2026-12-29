@@ -56,3 +56,8 @@ TradingView's terms restrict automated extraction, undocumented endpoints, and n
 When the Public.com panel is enabled, the dashboard polls the read-only SPX index quote every 15 seconds and aggregates the observed prices into local one-minute OHLC bars. These are **sampled quote bars**, not historical candles supplied by Public and not a complete exchange tick feed. They contain no volume. The first regime classification appears after 20 one-minute bars; quote polling pauses when the provider timestamp is stale or unavailable.
 
 The options-chain panel also reports an OI-based gamma exposure proxy, approximate cumulative-GEX zero crossing ("gamma flip"), call wall and put wall when enough fresh, liquid contracts are available. This is a transparent convention, not a dealer-position estimate: open interest alone does not identify whether customers or dealers are long or short. Levels are diagnostic context, not trade signals.
+
+
+## Directional defined-risk setup evaluation
+
+The dashboard can rank bullish put-credit or bearish call-credit vertical candidates when a sampled SPX regime and a fresh/liquid options chain are both available. Short-leg credit is priced at bid and long-leg debit at ask; widths are selected from listed strikes. Candidate output includes max profit, max loss, break-even and entry/invalidation notes. Neutral/mixed regimes remain **WAIT** in this first directional evaluator; no neutral structure is auto-selected. The evaluator uses displayed quotes, does not model fills/fees/slippage, is not a trade signal, and never submits orders or creates uncovered short options.

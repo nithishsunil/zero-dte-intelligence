@@ -1,6 +1,8 @@
 """Read-only Public.com market-data client for SPX index options."""
 from __future__ import annotations
+import configparser
 import os
+from pathlib import Path
 from datetime import datetime, timezone
 from typing import Any
 import httpx
@@ -9,16 +11,38 @@ import pandas as pd
 BASE_URL = "https://api.public.com"
 AUTH_PATH = "/userapiauthservice/personal/access-tokens"
 
+def load_public_credentials() -> tuple[str | None, str | None]:
+    """Load Public credentials from environment first, then local auth.properties.
+
+    Environment variables support GitHub Actions. The local properties file is
+    intentionally optional and must never be committed.
+    """
+    secret = os.getenv("PUBLIC_SECRET_KEY")
+    account = os.getenv("PUBLIC_ACCOUNT_NUMBER") or os.getenv("PUBLIC_ACCOUNT_ID")
+    properties_path = Path(__file__).resolve().parents[2] / "auth.properties"
+    if properties_path.is_file() and (not secret or not account):
+        parser = configparser.ConfigParser()
+        parser.read(properties_path, encoding="utf-8")
+        if parser.has_section("PUBLIC"):
+            secret = secret or parser.get("PUBLIC", "PUBLIC_SECRET_KEY", fallback="").strip().strip('"').strip("'") or None
+            account = account or (
+                parser.get("PUBLIC", "PUBLIC_ACCOUNT_NUMBER", fallback="")
+                or parser.get("PUBLIC", "PUBLIC_ACCOUNT_ID", fallback="")
+            ).strip().strip('"').strip("'") or None
+    return secret, account
+
+
 class PublicAPIError(RuntimeError):
     """Public API authentication or market-data failure."""
 
 class PublicMarketDataClient:
     """Read-only Public client; no order endpoints are exposed."""
     def __init__(self, secret_key: str | None = None, account_id: str | None = None, *, http_client: httpx.Client | None = None):
-        self.secret_key = secret_key or os.getenv("PUBLIC_SECRET_KEY")
-        self.account_id = account_id or os.getenv("PUBLIC_ACCOUNT_ID")
+        configured_secret, configured_account = load_public_credentials()
+        self.secret_key = secret_key or configured_secret
+        self.account_id = account_id or configured_account
         if not self.secret_key or not self.account_id:
-            raise PublicAPIError("Set PUBLIC_SECRET_KEY and PUBLIC_ACCOUNT_ID in the server environment.")
+            raise PublicAPIError("Set PUBLIC_SECRET_KEY and PUBLIC_ACCOUNT_NUMBER in auth.properties or server secrets.")
         self.http = http_client or httpx.Client(base_url=BASE_URL, timeout=20.0)
         self.owns_client = http_client is None
         self.token: str | None = None

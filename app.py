@@ -96,6 +96,16 @@ def render_chain_panel(raw_chain: pd.DataFrame, source_label: str, current_spot:
             st.caption(gamma["reason"])
     with st.expander("Full normalized chain"):
         st.dataframe(prepared, use_container_width=True, hide_index=True)
+    market_snapshot = st.session_state.get("market_snapshot")
+    if current_spot > 0 and market_snapshot is not None:
+        st.markdown("**Directional setup evaluation**")
+        setup = evaluate_vertical_spreads(prepared, market_snapshot, current_spot)
+        if setup["status"] == "CANDIDATES":
+            st.success(f"{setup['candidate_count']} defined-risk candidate(s) passed the current filters.")
+            st.dataframe(pd.DataFrame(setup["candidates"]), use_container_width=True, hide_index=True)
+            st.info(setup["reason"])
+        else:
+            st.warning(f"WAIT — {setup['reason']}")
     st.caption("READY FOR ANALYSIS means only that basic data checks passed. It is not a trade signal or execution approval.")
 
 if use_public:
@@ -148,6 +158,7 @@ if use_public:
                         m2.metric("EMA 9 / 20", f"{market['ema9']:,.1f} / {market['ema20']:,.1f}")
                         m3.metric("ATR (14)", f"{market['atr14']:.2f}" if market["atr14"] is not None else "N/A")
                     else:
+                        st.session_state.pop("market_snapshot", None)
                         st.info(f"Need 20 one-minute bars for the first regime read; currently {len(candles)}.")
             except (PublicAPIError, ValueError, TypeError, KeyError) as exc:
                 st.warning(f"Live SPX polling unavailable: {exc}")
@@ -279,21 +290,6 @@ if bars_file is not None:
         st.info("Classification is a rule-based market description, not a directional trade recommendation.")
     except (ValueError, TypeError, KeyError, pd.errors.ParserError) as exc:
         st.error(f"Market-intelligence analysis failed: {exc}")
-
-if st.session_state.get("prepared_chain") is not None and st.session_state.get("market_snapshot") is not None:
-    st.header("Directional 0DTE setup evaluator")
-    setup = evaluate_vertical_spreads(
-        st.session_state["prepared_chain"],
-        st.session_state["market_snapshot"],
-        float(st.session_state["market_snapshot"]["last_close"]),
-    )
-    st.caption("Research candidates only · conservative bid/ask pricing · defined-risk verticals · no orders.")
-    if setup["status"] == "CANDIDATES":
-        st.success(f"{setup['candidate_count']} candidate spread(s) passed the current filters.")
-        st.dataframe(pd.DataFrame(setup["candidates"]), use_container_width=True, hide_index=True)
-        st.info(setup["reason"])
-    else:
-        st.warning(f"WAIT — {setup['reason']}")
 
 st.divider()
 st.caption("Research only. Public integration is read-only; no broker order endpoint is implemented.")

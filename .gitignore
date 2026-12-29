@@ -7,3 +7,6 @@ __pycache__/
 data/private/
 *.py[cod]
 .DS_Store
+
+# Local API credentials
+/auth.properties

@@ -5,7 +5,10 @@ import pandas as pd
 import streamlit as st
 
 from zdi.analytics import (
-    assess_market_readiness, prepare_chain, summarize_chain, summarize_trades,
+    assess_market_readiness,
+    prepare_chain,
+    summarize_chain,
+    summarize_trades,
     trade_type_breakdown,
 )
 from zdi.ingestion import normalize_chain, normalize_trade_log

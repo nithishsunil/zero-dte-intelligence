@@ -9,6 +9,7 @@ from zdi.analytics import (
     assess_market_readiness,
     build_sampled_candles,
     estimate_atm_straddle_move,
+    is_market_snapshot_fresh,
     prepare_chain,
     summarize_chain,
     summarize_gamma_levels,
@@ -98,6 +99,9 @@ def render_chain_panel(raw_chain: pd.DataFrame, source_label: str, current_spot:
         st.dataframe(prepared, use_container_width=True, hide_index=True)
     market_snapshot = st.session_state.get("market_snapshot")
     if current_spot > 0 and market_snapshot is not None:
+        if not is_market_snapshot_fresh(market_snapshot, max_age_seconds=120):
+            st.warning("WAIT — sampled SPX regime is stale or has no valid timestamp. Waiting for fresh market bars.")
+            return
         st.markdown("**Adaptive setup evaluation**")
         regime = str(market_snapshot.get("regime", "")).upper()
         if regime in {"NEUTRAL", "NEUTRAL / MIXED"}:
@@ -166,7 +170,8 @@ if use_public:
                         st.session_state.pop("market_snapshot", None)
                         st.info(f"Need 20 one-minute bars for the first regime read; currently {len(candles)}.")
             except (PublicAPIError, ValueError, TypeError, KeyError) as exc:
-                st.warning(f"Live SPX polling unavailable: {exc}")
+                st.session_state.pop("market_snapshot", None)
+                st.warning(f"Live SPX polling unavailable; strategy evaluation is paused: {exc}")
 
         live_spx_tape()
         try:

@@ -52,7 +52,7 @@ def main() -> int:
             print(f"FAIL: Requested expiration {expiration} is not in Public's expiration list.")
             return 1
 
-        print(f"Authentication: OK")
+        print("Authentication: OK")
         print(f"Available expirations: {len(expirations)}")
         print(f"Selected expiration: {expiration}")
         raw = client.get_option_chain(expiration, args.symbol)

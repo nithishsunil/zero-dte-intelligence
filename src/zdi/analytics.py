@@ -318,7 +318,7 @@ def summarize_gamma_levels(chain: pd.DataFrame, spot: float) -> dict[str, object
         "call_wall": call_wall,
         "put_wall": put_wall,
         "net_gex_proxy": float(by_strike.sum()),
-        "contract_count": int(len(data)),
+        "contract_count": len(data),
         "by_strike": by_strike.rename("gex_proxy").reset_index(),
         "method": "Fresh/liquid OI-based proxy; calls positive, puts negative; cumulative zero-crossing.",
     }

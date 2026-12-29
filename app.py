@@ -17,7 +17,7 @@ from zdi.analytics import (
 )
 from zdi.ingestion import normalize_chain, normalize_trade_log
 from zdi.public_data import PublicAPIError, PublicMarketDataClient, load_public_credentials
-from zdi.strategy import evaluate_vertical_spreads
+from zdi.strategy import evaluate_neutral_structures, evaluate_vertical_spreads
 
 st.set_page_config(page_title="ZeroDTE Intelligence", page_icon="📈", layout="wide")
 st.title("ZeroDTE Intelligence")
@@ -98,8 +98,13 @@ def render_chain_panel(raw_chain: pd.DataFrame, source_label: str, current_spot:
         st.dataframe(prepared, use_container_width=True, hide_index=True)
     market_snapshot = st.session_state.get("market_snapshot")
     if current_spot > 0 and market_snapshot is not None:
-        st.markdown("**Directional setup evaluation**")
-        setup = evaluate_vertical_spreads(prepared, market_snapshot, current_spot)
+        st.markdown("**Adaptive setup evaluation**")
+        regime = str(market_snapshot.get("regime", "")).upper()
+        if regime in {"NEUTRAL", "NEUTRAL / MIXED"}:
+            setup = evaluate_neutral_structures(prepared, market_snapshot, current_spot)
+            st.markdown("**Neutral setup evaluation**")
+        else:
+            setup = evaluate_vertical_spreads(prepared, market_snapshot, current_spot)
         if setup["status"] == "CANDIDATES":
             st.success(f"{setup['candidate_count']} defined-risk candidate(s) passed the current filters.")
             st.dataframe(pd.DataFrame(setup["candidates"]), use_container_width=True, hide_index=True)

@@ -29,7 +29,7 @@ def evaluate_vertical_spreads(
     probability proxy, not a calibrated probability of profit.
     """
     required = {
-        "strike", "option_type", "bid", "ask", "delta",
+        "strike", "option_type", "bid", "ask", "delta", "expiration",
         "quote_valid", "quote_fresh", "liquid_enough",
     }
     missing = sorted(required - set(chain.columns))
@@ -48,6 +48,8 @@ def evaluate_vertical_spreads(
     data = chain.copy()
     for col in ("strike", "bid", "ask", "delta"):
         data[col] = pd.to_numeric(data[col], errors="coerce")
+    data["expiration"] = data["expiration"].astype("string").str.strip()
+    data = data.loc[data["expiration"].notna() & data["expiration"].ne("")].copy()
     data = data.loc[
         data["quote_valid"].fillna(False)
         & data["quote_fresh"].fillna(False)
@@ -89,6 +91,8 @@ def evaluate_vertical_spreads(
                 data["option_type"].eq("call") & data["strike"].gt(short["strike"])
             ]
         for _, long in longs.iterrows():
+            if short["expiration"] != long["expiration"]:
+                continue
             width = abs(float(short["strike"]) - float(long["strike"]))
             credit = float(short["bid"] - long["ask"])
             max_profit = credit * multiplier * contracts
@@ -169,7 +173,7 @@ def evaluate_neutral_structures(
 ) -> dict[str, Any]:
     """Evaluate defined-risk iron condor and iron butterfly candidates."""
     required = {
-        "strike", "option_type", "bid", "ask", "delta",
+        "strike", "option_type", "bid", "ask", "delta", "expiration",
         "quote_valid", "quote_fresh", "liquid_enough",
     }
     missing = sorted(required - set(chain.columns))
@@ -184,6 +188,8 @@ def evaluate_neutral_structures(
     data = chain.copy()
     for col in ("strike", "bid", "ask", "delta"):
         data[col] = pd.to_numeric(data[col], errors="coerce")
+    data["expiration"] = data["expiration"].astype("string").str.strip()
+    data = data.loc[data["expiration"].notna() & data["expiration"].ne("")].copy()
     data = data.loc[
         data["quote_valid"].fillna(False)
         & data["quote_fresh"].fillna(False)

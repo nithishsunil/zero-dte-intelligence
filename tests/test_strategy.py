@@ -45,6 +45,24 @@ def test_neutral_market_waits_without_directional_confirmation():
     assert result["candidates"] == []
 
 
+def test_vertical_spread_rejects_mismatched_expirations():
+    chain = _chain()
+    chain.loc[chain["symbol"] == "P6980", "expiration"] = "2026-12-30"
+    result = evaluate_vertical_spreads(chain, {"regime": "BULLISH"}, 7000)
+    assert result["status"] == "CANDIDATES"
+    assert all(
+        candidate["expiration"] == "2026-12-29"
+        for candidate in result["candidates"]
+    )
+
+
+def test_missing_expiration_field_fails_closed():
+    chain = _chain().drop(columns=["expiration"])
+    result = evaluate_vertical_spreads(chain, {"regime": "BULLISH"}, 7000)
+    assert result["status"] == "WAIT"
+    assert "expiration" in result["reason"]
+
+
 def test_stale_or_illiquid_contracts_are_never_used():
     chain = _chain()
     chain["quote_fresh"] = False

@@ -74,6 +74,50 @@ class PublicMarketDataClient:
             raise PublicAPIError(f"Public market-data request failed ({response.status_code}): {response.text[:300]}")
         return response.json()
 
+    def get_spot_quote(self, symbol: str = "SPX") -> dict[str, Any]:
+        """Retrieve a read-only real-time index quote and its provider timestamp."""
+        result = self._post(
+            f"/userapigateway/marketdata/{self.account_id}/quotes",
+            {"instruments": [{"symbol": symbol.upper(), "type": "INDEX"}]},
+        )
+        quotes = result.get("quotes") or []
+        quote = next(
+            (item for item in quotes
+             if (item.get("instrument") or {}).get("symbol", "").upper() == symbol.upper()),
+            None,
+        )
+        if not quote or quote.get("outcome") not in (None, "SUCCESS"):
+            raise PublicAPIError(f"Public returned no successful {symbol.upper()} index quote.")
+        bid = pd.to_numeric(quote.get("bid"), errors="coerce")
+        ask = pd.to_numeric(quote.get("ask"), errors="coerce")
+        last = pd.to_numeric(quote.get("last"), errors="coerce")
+        if pd.notna(bid) and pd.notna(ask) and bid > 0 and ask >= bid:
+            price = float((bid + ask) / 2.0)
+            price_source = "bid/ask midpoint"
+        elif pd.notna(last) and last > 0:
+            price = float(last)
+            price_source = "last"
+        else:
+            raise PublicAPIError(f"Public returned no usable price for {symbol.upper()}.")
+        side_times = [
+            pd.to_datetime(quote.get(key), errors="coerce", utc=True)
+            for key in ("bidTimestamp", "askTimestamp")
+        ]
+        valid_side_times = [value for value in side_times if not pd.isna(value)]
+        timestamp = min(valid_side_times) if len(valid_side_times) == 2 else pd.to_datetime(
+            quote.get("lastTimestamp"), errors="coerce", utc=True
+        )
+        return {
+            "symbol": symbol.upper(),
+            "price": price,
+            "price_source": price_source,
+            "bid": float(bid) if pd.notna(bid) else None,
+            "ask": float(ask) if pd.notna(ask) else None,
+            "last": float(last) if pd.notna(last) else None,
+            "timestamp": timestamp.isoformat() if not pd.isna(timestamp) else None,
+            "source": "Public.com",
+        }
+
     def get_expirations(self, symbol: str = "SPX") -> list[str]:
         result = self._post(
             f"/userapigateway/marketdata/{self.account_id}/option-expirations",

@@ -156,9 +156,9 @@ class PublicMarketDataClient:
 
  
 def choose_expiration(expirations: list[str], today: date) -> str:
-    """Choose today's expiry when available, otherwise the nearest future expiry."""
-    parsed = sorted((date.fromisoformat(value), value) for value in expirations)
-    eligible = [value for expiry, value in parsed if expiry >= today]
-    if not eligible:
-        raise ValueError("Public returned no expiration today or later.")
-    return eligible[0]
+    """Return today's expiration only; never substitute a future-dated contract."""
+    today_value = today.isoformat()
+    valid = {date.fromisoformat(value).isoformat() for value in expirations}
+    if today_value not in valid:
+        raise ValueError(f"No same-day SPX expiration ({today_value}) is available; 0DTE analysis is paused.")
+    return today_value

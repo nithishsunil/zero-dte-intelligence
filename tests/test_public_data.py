@@ -108,3 +108,18 @@ def test_spot_quote_falls_back_to_last_and_rejects_missing_price():
         }]})
     with pytest.raises(PublicAPIError, match="no usable price"):
         client_for(empty_handler).get_spot_quote()
+
+
+
+def test_choose_expiration_requires_exact_same_day_expiry():
+    from datetime import date
+
+    from zdi.public_data import choose_expiration
+
+    assert choose_expiration(
+        ["2026-12-31", "2026-12-30"], date(2026, 12, 30)
+    ) == "2026-12-30"
+    with pytest.raises(ValueError, match="No same-day SPX expiration"):
+        choose_expiration(["2026-12-31", "2027-01-02"], date(2026, 12, 30))
+    with pytest.raises(ValueError, match="No same-day SPX expiration"):
+        choose_expiration([], date(2026, 12, 30))

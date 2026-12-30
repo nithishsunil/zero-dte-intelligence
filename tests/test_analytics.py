@@ -123,6 +123,23 @@ def test_intraday_market_analysis_rejects_insufficient_or_bad_ohlc():
         analyze_intraday_market(bad)
 
 
+def test_market_snapshot_freshness_fails_closed_for_missing_stale_or_future_bars():
+    from zdi.analytics import is_market_snapshot_fresh
+
+    now = pd.Timestamp("2026-12-29T16:00:00Z")
+    assert not is_market_snapshot_fresh(None, now=now)
+    assert not is_market_snapshot_fresh({}, now=now)
+    assert not is_market_snapshot_fresh(
+        {"last_timestamp": "2026-12-29T15:57:00Z"}, now=now
+    )
+    assert not is_market_snapshot_fresh(
+        {"last_timestamp": "2026-12-29T16:00:01Z"}, now=now
+    )
+    assert is_market_snapshot_fresh(
+        {"last_timestamp": "2026-12-29T15:59:00Z"}, now=now
+    )
+
+
 def test_atm_straddle_move_uses_nearest_common_strike():
     from zdi.analytics import estimate_atm_straddle_move
     chain = pd.DataFrame({

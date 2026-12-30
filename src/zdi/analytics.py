@@ -142,6 +142,27 @@ def summarize_chain(chain: pd.DataFrame) -> dict[str, float | int | None]:
 
 
 
+def is_market_snapshot_fresh(
+    market: dict[str, object] | None,
+    *,
+    now: pd.Timestamp | None = None,
+    max_age_seconds: int = 120,
+) -> bool:
+    """Return whether the sampled market regime is based on a recent bar."""
+    if not market or not market.get("last_timestamp"):
+        return False
+    timestamp = pd.to_datetime(market["last_timestamp"], errors="coerce", utc=True)
+    if pd.isna(timestamp):
+        return False
+    clock = pd.Timestamp.now(tz="UTC") if now is None else pd.Timestamp(now)
+    if clock.tzinfo is None:
+        clock = clock.tz_localize("UTC")
+    else:
+        clock = clock.tz_convert("UTC")
+    age = (clock - timestamp).total_seconds()
+    return 0 <= age <= max_age_seconds
+
+
 def analyze_intraday_market(
     bars: pd.DataFrame,
     *,

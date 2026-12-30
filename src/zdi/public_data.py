@@ -154,7 +154,7 @@ class PublicMarketDataClient:
             raise PublicAPIError(f"Public returned no SPX option contracts for {expiration}.")
         return frame
 
- 
+
 def choose_expiration(expirations: list[str], today: date) -> str:
     """Return today's expiration only; never substitute a future-dated contract."""
     today_value = today.isoformat()

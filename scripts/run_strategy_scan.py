@@ -1,4 +1,4 @@
-"""Read-only full SPX strategy scan for GitHub Actions."""
+"""Full SPX strategy scan with guarded Alpaca Paper-only order submission."""
 from __future__ import annotations
 
 import argparse
@@ -156,7 +156,7 @@ def write_report(out: Path, expiry: str, quote: dict[str, Any], market: dict[str
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Read-only full ZDI SPX strategy scan.")
+    parser = argparse.ArgumentParser(description="Full ZDI SPX scan and Alpaca Paper-only execution.")
     parser.add_argument("--sample-minutes", type=int, default=20)
     parser.add_argument("--sample-interval-seconds", type=int, default=60)
     parser.add_argument("--output-dir", default="output/strategy-scan")

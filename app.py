@@ -282,7 +282,8 @@ if trade_file is not None:
         k4.metric("Profit factor", "∞" if pf == float("inf") else (f"{pf:.2f}" if pf is not None else "N/A"))
         breakdown = trade_type_breakdown(trades)
         if not breakdown.empty:
-            st.markdown("**Results by trade type**")
+            st.markdown("**Performance by strategy type**")
+            st.caption("Includes win rate, profit factor and average reported risk. Historical results are descriptive, not predictive.")
             st.dataframe(breakdown, use_container_width=True, hide_index=True)
         if "openDate" in trades and trades["openDate"].notna().any():
             daily = trades.dropna(subset=["openDate"]).copy()

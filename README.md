@@ -66,6 +66,18 @@ The options-chain panel also reports an OI-based gamma exposure proxy, approxima
 The dashboard can rank bullish put-credit or bearish call-credit vertical candidates when a sampled SPX regime and a fresh/liquid options chain are both available. Short-leg credit is priced at bid and long-leg debit at ask; widths are selected from listed strikes. Candidate output includes max profit, max loss, break-even and entry/invalidation notes. Neutral/mixed regimes remain **WAIT** in this first directional evaluator; no neutral structure is auto-selected. The evaluator uses displayed quotes, does not model fills/fees/slippage, is not a trade signal, and never submits orders or creates uncovered short options.
 
 
+
+## Directional candidate ranking and entry evidence
+
+Directional vertical candidates are ranked with a transparent 0–100 heuristic rather than delta-distance alone. The composite weights are: short-delta fit 22%, short-strike distance from SPX 16%, credit/width efficiency 12%, max-profit/max-loss efficiency 20%, option quote freshness 12%, SPX spot quote freshness 8%, and displayed leg spread quality 10%. Each candidate exports its score, component scores, and a plain-language ranking explanation. This score is a relative research heuristic, not a probability of profit or a validated predictive model.
+
+Directional CSV output includes SPX spot, short-strike distance in points and percent, oldest leg quote age, oldest available leg timestamp, spot quote age, profit-to-risk ratio, and risk-to-reward ratio. The legacy `risk_reward` field remains as an alias for compatibility; new consumers should use `profit_to_risk_ratio` and `risk_to_reward`. Profit-to-risk is max profit divided by max loss; risk-to-reward is max loss divided by max profit.
+
+The dashboard highlights the top-ranked directional candidate and keeps the remaining qualifying candidates under an alternatives expander. It also offers a CSV download of the ranked list. The suggested manual review window is 09:45–14:30 America/New_York, with 14:30 ET as the latest entry time and 16:00 ET as the existing time-exit reference. Each candidate records its ET evaluation timestamp and whether the window is currently open; candidates generated outside the window remain research-only and must not be treated as current entries. This window is an explicit conservative workflow guardrail, not a time-of-day edge established by backtesting. The entry trigger requires refreshed quotes, confirmation that SPX remains on the safe side of the short strike, and confirmation that the sampled EMA/regime structure remains aligned. No entry is automated.
+
+Missing quote-age evidence receives no freshness score; stale/missing quotes remain subject to the existing fail-closed quote and market-readiness gates. A manual spot override can still be used for analysis, but it does not create a verified Public spot timestamp.
+
+
 ## Adaptive neutral strategy evaluation
 
 When the sampled SPX regime is neutral/mixed, the dashboard evaluates defined-risk iron condor and iron butterfly candidates. It requires fresh, valid and liquid quotes on all four legs, uses short-leg bid and wing ask, chooses wings from listed strikes, and calculates credit, break-evens, maximum profit and maximum loss. Neutral structures are blocked in bullish/bearish regimes; directional regimes continue to use vertical credit spreads. All outputs remain research-only and read-only.

@@ -151,8 +151,13 @@ def write_report(out: Path, expiry: str, quote: dict[str, Any], market: dict[str
         lines.append("")
     lines += ["## Risk limits", ""] + ["- " + k + ": $" + format(v, ",.0f") for k, v in limits.items()]
     lines += ["", "## Alpaca Paper execution", "", "- Status: " + str(execution_result.get("status")), "- Reason: " + str(execution_result.get("reason", ""))]
+    account = execution_result.get("account_verification", {})
+    if account:
+        lines.append("- Verified paper account: options level " + str(account.get("options_trading_level")) + " · options buying power $" + format(float(account.get("options_buying_power", 0)), ",.2f"))
     for order in execution_result.get("orders", []):
-        lines.append("- " + str(order.get("strategy")) + ": " + str(order.get("status")) + " · order " + str(order.get("order_id", "—")) + " · " + str(order.get("client_order_id", "")))
+        label = str(order.get("strategy") or "Existing ZDI order")
+        fills = str(order.get("filled_quantity", "0")) + " filled @ " + str(order.get("filled_average_price", "—"))
+        lines.append("- " + label + ": " + str(order.get("status", order.get("broker_status", "UNKNOWN"))) + " · order " + str(order.get("order_id", "—")) + " · " + str(order.get("client_order_id", "")) + " · " + fills)
     lines += ["", "Public.com is read-only. Order routing is pinned to Alpaca Paper; no live endpoint is configured."]
     (out / "strategy_scan.md").write_text("\n".join(lines), encoding="utf-8")
 

@@ -169,7 +169,7 @@ def summarize_paper_trades(trades: list[dict[str, Any]]):
         rows.append({
             "entry_regime": regime,
             "strategy": strategy,
-            "trades": int(len(group)),
+            "trades": len(group),
             "net_pnl": float(pnl.sum()),
             "win_rate": float((pnl > 0).mean()),
             "profit_factor": profit_factor,

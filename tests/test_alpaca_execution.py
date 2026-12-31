@@ -8,6 +8,7 @@ from zdi.alpaca_execution import (
     AlpacaExecutionError,
     build_order_payload,
     execute_qualifying_candidates,
+    verify_paper_account,
 )
 
 ET = ZoneInfo("America/New_York")
@@ -74,6 +75,15 @@ def vertical_candidate(score=88):
         "risk_cap_passed": True,
     }
 
+
+def test_paper_account_verification_returns_only_safe_summary_fields():
+    client = FakeAlpaca(level=3)
+    client.account["account_number"] = "DO_NOT_EXPORT"
+    summary = verify_paper_account(client)
+    assert summary["status"] == "ACTIVE"
+    assert summary["options_trading_level"] == 3
+    assert summary["options_buying_power"] == 100000
+    assert "account_number" not in summary
 
 def test_credit_vertical_is_one_negative_credit_mleg_order():
     payload, max_loss = build_order_payload(

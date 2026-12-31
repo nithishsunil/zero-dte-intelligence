@@ -14,6 +14,7 @@ from zdi.analytics import (
     summarize_chain,
     summarize_gamma_levels,
     summarize_trades,
+    trade_entry_time_breakdown,
     trade_type_breakdown,
 )
 from zdi.ingestion import normalize_chain, normalize_trade_log
@@ -287,9 +288,14 @@ if trade_file is not None:
             st.dataframe(breakdown, use_container_width=True, hide_index=True)
         if "openDate" in trades and trades["openDate"].notna().any():
             daily = trades.dropna(subset=["openDate"]).copy()
-            daily["day"] = daily["openDate"].dt.date
+            daily["day"] = daily["openDate"].dt.tz_convert("America/New_York").dt.date
             st.markdown("**Daily realized P&L**")
             st.line_chart(daily.groupby("day")["pnl"].sum())
+            by_hour = trade_entry_time_breakdown(trades)
+            if not by_hour.empty:
+                st.markdown("**Performance by entry hour (New York time)**")
+                st.caption("Descriptive history only; small samples by hour should not be treated as an entry-time rule.")
+                st.dataframe(by_hour, use_container_width=True, hide_index=True)
         st.markdown("**Trade records**")
         st.dataframe(trades, use_container_width=True, hide_index=True)
     except (ValueError, TypeError, KeyError, pd.errors.ParserError) as exc:

@@ -62,6 +62,33 @@ def trade_type_breakdown(trades: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows).sort_values("net_pnl", ascending=False).reset_index(drop=True)
 
 
+def trade_entry_time_breakdown(trades: pd.DataFrame) -> pd.DataFrame:
+    """Summarize realized outcomes by New York entry hour (SPX market time)."""
+    if not {"openDate", "pnl"}.issubset(trades.columns):
+        return pd.DataFrame()
+    data = trades.copy()
+    data["pnl"] = pd.to_numeric(data["pnl"], errors="coerce")
+    timestamps = pd.to_datetime(data["openDate"], errors="coerce", utc=True)
+    data = data.assign(
+        entry_hour=timestamps.dt.tz_convert("America/New_York").dt.hour
+    ).dropna(subset=["entry_hour", "pnl"])
+    if data.empty:
+        return pd.DataFrame(columns=[
+            "entry_hour_et", "trades", "win_rate", "net_pnl", "average_pnl"
+        ])
+    result = data.groupby("entry_hour", as_index=False).agg(
+        trades=("pnl", "count"),
+        win_rate=("pnl", lambda values: float(values.gt(0).mean())),
+        net_pnl=("pnl", "sum"),
+        average_pnl=("pnl", "mean"),
+    )
+    result = result.rename(columns={"entry_hour": "entry_hour_et"})
+    result["entry_hour_et"] = result["entry_hour_et"].map(
+        lambda hour: f"{int(hour):02d}:00–{int(hour):02d}:59"
+    )
+    return result.sort_values("entry_hour_et").reset_index(drop=True)
+
+
 def prepare_chain(
     chain: pd.DataFrame,
     spot: float | None = None,

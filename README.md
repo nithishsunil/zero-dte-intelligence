@@ -69,3 +69,13 @@ The dashboard can rank bullish put-credit or bearish call-credit vertical candid
 ## Adaptive neutral strategy evaluation
 
 When the sampled SPX regime is neutral/mixed, the dashboard evaluates defined-risk iron condor and iron butterfly candidates. It requires fresh, valid and liquid quotes on all four legs, uses short-leg bid and wing ask, chooses wings from listed strikes, and calculates credit, break-evens, maximum profit and maximum loss. Neutral structures are blocked in bullish/bearish regimes; directional regimes continue to use vertical credit spreads. All outputs remain research-only and read-only.
+
+## Trade-log performance analytics
+
+Upload a CSV trade log to view descriptive realized outcomes:
+- Net P&L, win rate, gross profit/loss and profit factor.
+- Strategy-type and New York entry-hour breakdowns, including sample size and profit factor.
+- Total positive reported risk and net P&L divided by that reported risk.
+- Maximum realized drawdown, calculated from cumulative P&L in close-time order (falling back to entry time when close time is unavailable).
+
+The reported-risk ratio is **not** return on account equity, margin, or portfolio capital. It depends on the meaning and completeness of the export's `risk` field. Drawdown is based on the supplied trade records and does not account for intraday mark-to-market exposure, overlapping positions, fees not included in P&L, or unreported trades. Entry-hour groups with small samples are descriptive only and must not be used as standalone timing rules. None of these statistics forecasts future performance or creates trade signals.

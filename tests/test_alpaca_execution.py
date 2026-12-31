@@ -8,6 +8,7 @@ from zdi.alpaca_execution import (
     AlpacaExecutionError,
     build_order_payload,
     execute_qualifying_candidates,
+    load_alpaca_credentials,
     verify_paper_account,
 )
 
@@ -75,6 +76,11 @@ def vertical_candidate(score=88):
         "risk_cap_passed": True,
     }
 
+
+def test_alpaca_credentials_load_from_environment(monkeypatch):
+    monkeypatch.setenv("AL_PAPER_KEY", "paper-key")
+    monkeypatch.setenv("AL_PAPER_SECRET", "paper-secret")
+    assert load_alpaca_credentials() == ("paper-key", "paper-secret")
 
 def test_paper_account_verification_returns_only_safe_summary_fields():
     client = FakeAlpaca(level=3)

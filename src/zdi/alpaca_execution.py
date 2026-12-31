@@ -6,9 +6,12 @@ module's explicit auto-execution call.
 """
 from __future__ import annotations
 
+import configparser
 import hashlib
+import os
 import re
 from datetime import date, datetime, time
+from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -22,6 +25,16 @@ SPXW_SYMBOL = re.compile(r"^SPXW(\d{6})([CP])\d{8}$")
 class AlpacaExecutionError(RuntimeError):
     """Raised when Alpaca Paper cannot safely accept an order."""
 
+
+def load_alpaca_credentials() -> tuple[str, str]:
+    """Load paper keys from environment first, then an untracked auth.properties file."""
+    properties_path = Path(__file__).resolve().parents[2] / "auth.properties"
+    parser = configparser.ConfigParser()
+    if properties_path.is_file():
+        parser.read(properties_path, encoding="utf-8")
+    key = os.getenv("AL_PAPER_KEY") or parser.get("ALPACA", "AL_PAPER_KEY", fallback="")
+    secret = os.getenv("AL_PAPER_SECRET") or parser.get("ALPACA", "AL_PAPER_SECRET", fallback="")
+    return key.strip().strip('"').strip("'"), secret.strip().strip('"').strip("'")
 
 def _is_spx_option(symbol: str) -> bool:
     return symbol.startswith(("SPXW", "SPX"))

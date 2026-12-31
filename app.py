@@ -177,8 +177,14 @@ def render_chain_panel(raw_chain: pd.DataFrame, source_label: str, current_spot:
                     else "Oldest leg quote age is unavailable."
                 )
                 st.info(best.get("ranking_reason", "Composite ranking details unavailable."))
-                st.markdown("**Entry window:** 09:45–14:30 America/New_York · "
-                            "**Latest entry:** 14:30 ET · **Time exit reference:** 16:00 ET")
+                st.markdown(
+                    f"**Evaluated:** {best.get('evaluated_at_et', 'time unavailable')} · "
+                    f"**Entry window:** {best.get('entry_window_status', 'UNKNOWN')} · "
+                    "**Window:** 09:45–14:30 ET · **Latest entry:** 14:30 ET · "
+                    "**Time exit reference:** 16:00 ET"
+                )
+                if not best.get("entry_eligible_now", False):
+                    st.warning("Entry window is closed. Keep this as research only; do not use it as a current entry.")
                 st.warning(best.get("entry_trigger", best.get("entry_condition", "")))
                 st.caption(best.get("invalidation", ""))
             else:

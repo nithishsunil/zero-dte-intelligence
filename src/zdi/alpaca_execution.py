@@ -24,7 +24,7 @@ class AlpacaExecutionError(RuntimeError):
 
 
 def _is_spx_option(symbol: str) -> bool:
-    return symbol.startswith("SPXW") or symbol.startswith("SPX")
+    return symbol.startswith(("SPXW", "SPX"))
 
 
 def _expiry_from_symbol(symbol: str) -> date:

@@ -9,11 +9,26 @@ from typing import Any
 
 import pandas as pd
 
-from zdi.analytics import analyze_intraday_market, assess_market_readiness, build_sampled_candles, is_market_snapshot_fresh, prepare_chain
+from zdi.analytics import (
+    analyze_intraday_market,
+    assess_market_readiness,
+    build_sampled_candles,
+    is_market_snapshot_fresh,
+    prepare_chain,
+)
 from zdi.ingestion import normalize_chain
-from zdi.public_data import PublicAPIError, PublicMarketDataClient, choose_expiration, load_public_credentials
+from zdi.public_data import (
+    PublicAPIError,
+    PublicMarketDataClient,
+    choose_expiration,
+    load_public_credentials,
+)
 from zdi.risk_settings import load_strategy_risk_limits
-from zdi.strategy import evaluate_long_options, evaluate_neutral_structures, evaluate_vertical_spreads
+from zdi.strategy import (
+    evaluate_long_options,
+    evaluate_neutral_structures,
+    evaluate_vertical_spreads,
+)
 
 
 def _age(timestamp: str | None) -> float | None:

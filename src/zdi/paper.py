@@ -19,6 +19,7 @@ def create_paper_trade(
     fees: float = 0.0,
     entry_time: str | None = None,
     max_risk: float | None = None,
+    market_context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Create an OPEN journal row from a manually confirmed paper fill."""
     if not candidate.get("defined_risk"):
@@ -38,6 +39,7 @@ def create_paper_trade(
     max_loss_per_contract = float(candidate["max_loss"]) / base_contracts
     max_profit_per_contract = float(candidate["max_profit"]) / base_contracts
     estimated_max_loss = max_loss_per_contract * contracts
+    context = market_context or {}
     if max_risk is not None and estimated_max_loss > max_risk:
         raise ValueError(f"Estimated paper position risk ${estimated_max_loss:,.2f} exceeds the configured ${max_risk:,.2f} cap.")
     return {
@@ -50,6 +52,14 @@ def create_paper_trade(
         "strategy": str(candidate.get("strategy", "UNKNOWN")),
         "direction": str(candidate.get("direction", "UNKNOWN")),
         "expiration": str(candidate.get("expiration", "")),
+        "entry_spot": context.get("spot"),
+        "entry_regime": context.get("regime"),
+        "entry_market_timestamp": context.get("last_timestamp"),
+        "entry_rsi14": context.get("rsi14"),
+        "entry_ema9": context.get("ema9"),
+        "entry_ema20": context.get("ema20"),
+        "entry_ema50": context.get("ema50"),
+        "entry_atr14": context.get("atr14"),
         "legs": int(candidate.get("legs", 0)),
         "short_symbol": candidate.get("short_symbol"),
         "long_symbol": candidate.get("long_symbol"),

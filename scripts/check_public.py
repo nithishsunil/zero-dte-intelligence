@@ -21,7 +21,6 @@ from zdi.public_data import (
 )
 
 
-
 def main() -> int:
     parser = argparse.ArgumentParser(description="Check Public.com SPX option-chain connectivity.")
     parser.add_argument("--symbol", default="SPX", help="Index symbol (default: SPX).")

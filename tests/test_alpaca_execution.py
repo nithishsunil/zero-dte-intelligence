@@ -131,7 +131,7 @@ def test_iron_butterfly_requires_shared_center_strike_and_four_legs():
     assert payload["limit_price"] == "-4.20"
     assert len(payload["legs"]) == 4
 
-    candidate["legs_detail"][2]["strike"] = 7250
+    candidate["legs_detail"][2]["strike"] = 7246
     with pytest.raises(AlpacaExecutionError, match="center strike"):
         build_order_payload("iron_butterfly", candidate, EXPIRY)
 
@@ -193,7 +193,7 @@ def test_blocks_when_spx_position_or_daily_order_limit_exists():
         spot_quote_age_seconds=1,
         now_et=datetime(2026, 12, 31, 10, 0, tzinfo=ET),
     )
-    assert result["status"] == "BLOCKED"
+    assert result["status"] == "DAILY_LIMIT_REACHED"
     assert daily_client.submitted == []
 
 

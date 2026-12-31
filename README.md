@@ -84,3 +84,17 @@ The reported-risk ratio is **not** return on account equity, margin, or portfoli
 ## Candidate management reference
 
 Each defined-risk candidate now includes a research-only management reference: a take-profit prompt at 50% of the estimated entry credit (the estimated close debit is 50% of the initial credit) and a time-exit reference of 16:00 America/New_York. These values are displayed for review only. They are not broker orders, guaranteed fills, or automated exits; refresh quotes and account for spreads, fees, slippage and expiration mechanics before making any independent decision. No numeric stop-loss is implied by this reference; the candidate maximum loss and invalidation notes remain separately visible.
+
+
+## Manual paper-account testing
+
+The dashboard includes a paper journal for defined-risk candidates. It does NOT connect to a broker or submit orders. To test with a broker's paper/simulation account:
+
+1. Enable Public.com market data and wait for a fresh SPX quote, current same-day expiry, fresh/liquid option legs and a current sampled market regime.
+2. Review the candidate's complete option-leg symbols, expiry, displayed bid/ask, estimated credit, maximum loss, break-even, take-profit reference and time exit.
+3. Independently enter the complete multi-leg position in the broker's PAPER/SIMULATION account only. Confirm the broker shows the intended legs, quantities, same-day expiry and defined maximum loss.
+4. Enter the actual net credit fill, filled contract count and entry fees in ZDI's Paper-account test journal. Never substitute the estimated credit for the actual fill.
+5. Manage and close the position manually in the paper account. After all legs are confirmed closed, enter the actual net debit to close and total fees in the journal.
+6. Download the journal CSV after each session; upload it on the next session to continue the record.
+
+The journal calculates realized P&L as (actual entry credit minus actual exit debit) multiplied by contracts and 100, minus total fees. Open positions have no live mark-to-market, and the journal does not persist unless its CSV is downloaded. It does not model partial fills, legging risk, assignment/exercise, broker buying-power rules or live order routing. Paper fills may differ materially from real fills. Do not use live-account credentials or enable live execution; no execution integration exists in this MVP.

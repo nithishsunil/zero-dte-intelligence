@@ -18,7 +18,7 @@ from zdi.analytics import (
     trade_type_breakdown,
 )
 from zdi.ingestion import normalize_chain, normalize_trade_log
-from zdi.paper import close_paper_trade, create_paper_trade
+from zdi.paper import close_paper_trade, create_paper_trade, summarize_paper_trades
 from zdi.public_data import (
     PublicAPIError,
     PublicMarketDataClient,
@@ -493,6 +493,11 @@ def render_paper_journal() -> None:
             m1.metric("Closed paper trades", f"{len(closed):,}")
             m2.metric("Paper realized P&L", format(realized.sum(), ",.2f"))
             m3.metric("Paper win rate", f"{(realized > 0).mean():.1%}")
+            by_regime = summarize_paper_trades(st.session_state["paper_trades"])
+            if not by_regime.empty:
+                st.markdown("**Paper results by entry regime and strategy**")
+                st.caption("Closed paper fills only. Treat small samples as exploratory; do not optimize from a handful of trades.")
+                st.dataframe(by_regime, use_container_width=True, hide_index=True)
         st.download_button(
             "Download paper journal CSV",
             data=frame.to_csv(index=False).encode("utf-8"),

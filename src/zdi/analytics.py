@@ -26,11 +26,40 @@ def summarize_trades(trades: pd.DataFrame) -> dict[str, float | int | None]:
 
 
 def trade_type_breakdown(trades: pd.DataFrame) -> pd.DataFrame:
-    if "type" not in trades.columns:
+    """Compare realized performance by strategy type without inferring signals."""
+    if not {"type", "pnl"}.issubset(trades.columns):
         return pd.DataFrame()
-    return trades.groupby("type", dropna=False)["pnl"].agg(
-        trades="count", net_pnl="sum", average_pnl="mean"
-    ).reset_index()
+    data = trades.copy()
+    data["pnl"] = pd.to_numeric(data["pnl"], errors="coerce")
+    data = data.dropna(subset=["pnl"])
+    rows: list[dict[str, object]] = []
+    for trade_type, group in data.groupby("type", dropna=False):
+        pnl = group["pnl"]
+        wins = pnl.loc[pnl.gt(0)]
+        losses = pnl.loc[pnl.lt(0)]
+        gross_profit = float(wins.sum())
+        gross_loss = float(abs(losses.sum()))
+        profit_factor = (
+            gross_profit / gross_loss
+            if gross_loss > 0
+            else (float("inf") if gross_profit > 0 else None)
+        )
+        row: dict[str, object] = {
+            "type": trade_type,
+            "trades": int(pnl.size),
+            "wins": int(pnl.gt(0).sum()),
+            "losses": int(pnl.lt(0).sum()),
+            "win_rate": float(pnl.gt(0).mean()),
+            "net_pnl": float(pnl.sum()),
+            "average_pnl": float(pnl.mean()),
+            "gross_profit": gross_profit,
+            "gross_loss": gross_loss,
+            "profit_factor": profit_factor,
+        }
+        if "risk" in group.columns:
+            row["average_risk"] = float(pd.to_numeric(group["risk"], errors="coerce").mean())
+        rows.append(row)
+    return pd.DataFrame(rows).sort_values("net_pnl", ascending=False).reset_index(drop=True)
 
 
 def prepare_chain(

@@ -36,6 +36,7 @@ def load_alpaca_credentials() -> tuple[str, str]:
     secret = os.getenv("AL_PAPER_SECRET") or parser.get("ALPACA", "AL_PAPER_SECRET", fallback="")
     return key.strip().strip('"').strip("'"), secret.strip().strip('"').strip("'")
 
+
 def _is_spx_option(symbol: str) -> bool:
     return symbol.startswith(("SPXW", "SPX"))
 
@@ -336,9 +337,9 @@ def execute_qualifying_candidates(
     if expected_expiration != now.date().isoformat():
         return {"status": "BLOCKED", "reason": "Scan expiry is not the current New York trading date.", "orders": []}
     if not (time(9, 45) <= now.timetz().replace(tzinfo=None) < time(14, 30)):
-        return {"status": "BLOCKED", "reason": "Outside the 09:45–14:30 America/New_York entry window.", "orders": []}
+        return {"status": "OUTSIDE_ENTRY_WINDOW", "reason": "Outside the 09:45–14:30 America/New_York entry window.", "orders": []}
     if spot_quote_age_seconds is None or spot_quote_age_seconds > 120:
-        return {"status": "BLOCKED", "reason": "SPX spot quote freshness is unknown or older than 120 seconds.", "orders": []}
+        return {"status": "SPOT_QUOTE_STALE", "reason": "SPX spot quote freshness is unknown or older than 120 seconds.", "orders": []}
 
     candidates: list[tuple[float, str, dict[str, Any]]] = []
     for strategy_key, result in results.items():
@@ -372,7 +373,7 @@ def execute_qualifying_candidates(
     spx_positions = [position for position in positions if _is_spx_position(position)]
     if spx_positions:
         return {
-            "status": "BLOCKED",
+            "status": "POSITION_EXISTS",
             "reason": "An SPX/SPXW option position is already open in Alpaca Paper.",
             "positions": spx_positions,
             "orders": [],
@@ -381,7 +382,7 @@ def execute_qualifying_candidates(
     spx_open_orders = [order for order in open_orders if _contains_spx_order(order)]
     if spx_open_orders:
         return {
-            "status": "BLOCKED",
+            "status": "OPEN_ORDER_EXISTS",
             "reason": "An SPX/SPXW option order is already open in Alpaca Paper.",
             "orders": spx_open_orders,
         }

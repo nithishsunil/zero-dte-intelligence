@@ -1,0 +1,98 @@
+"""Manual paper-trade journal for defined-risk 0DTE candidates.
+
+This module never connects to a broker or submits orders. Users manually enter
+paper-account fills and record exits from their simulator.
+"""
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Any
+from uuid import uuid4
+
+
+def create_paper_trade(
+    candidate: dict[str, Any],
+    *,
+    entry_credit: float,
+    contracts: int = 1,
+    fees: float = 0.0,
+    entry_time: str | None = None,
+) -> dict[str, Any]:
+    """Create an OPEN journal row from a manually confirmed paper fill."""
+    if not candidate.get("defined_risk"):
+        raise ValueError("Only defined-risk candidates can be journaled.")
+    if entry_credit <= 0:
+        raise ValueError("Entry credit must be greater than zero.")
+    if contracts < 1:
+        raise ValueError("Contracts must be at least one.")
+    if fees < 0:
+        raise ValueError("Fees cannot be negative.")
+    base_contracts = int(candidate.get("contracts", 1) or 1)
+    if base_contracts < 1:
+        raise ValueError("Candidate contract sizing is invalid.")
+    max_loss_per_contract = float(candidate["max_loss"]) / base_contracts
+    max_profit_per_contract = float(candidate["max_profit"]) / base_contracts
+    return {
+        "trade_id": uuid4().hex[:12],
+        "status": "OPEN",
+        "created_at": datetime.now(UTC).isoformat(),
+        "entry_time": entry_time or datetime.now(UTC).isoformat(),
+        "exit_time": None,
+        "strategy": str(candidate.get("strategy", "UNKNOWN")),
+        "direction": str(candidate.get("direction", "UNKNOWN")),
+        "expiration": str(candidate.get("expiration", "")),
+        "legs": int(candidate.get("legs", 0)),
+        "short_symbol": candidate.get("short_symbol"),
+        "long_symbol": candidate.get("long_symbol"),
+        "short_put_symbol": candidate.get("short_put_symbol"),
+        "long_put_symbol": candidate.get("long_put_symbol"),
+        "short_call_symbol": candidate.get("short_call_symbol"),
+        "long_call_symbol": candidate.get("long_call_symbol"),
+        "short_strike": candidate.get("short_strike"),
+        "long_strike": candidate.get("long_strike"),
+        "short_put_strike": candidate.get("short_put_strike"),
+        "long_put_strike": candidate.get("long_put_strike"),
+        "short_call_strike": candidate.get("short_call_strike"),
+        "long_call_strike": candidate.get("long_call_strike"),
+        "entry_credit": float(entry_credit),
+        "exit_debit": None,
+        "contracts": int(contracts),
+        "multiplier": 100,
+        "fees": float(fees),
+        "estimated_max_profit": max_profit_per_contract * contracts,
+        "estimated_max_loss": max_loss_per_contract * contracts,
+        "realized_pnl": None,
+        "paper_fill_source": "MANUAL PAPER-ACCOUNT ENTRY",
+        "notes": "Manual paper fill; verify all legs and quantities in the broker simulator.",
+    }
+
+
+def close_paper_trade(
+    trade: dict[str, Any],
+    *,
+    exit_debit: float,
+    fees: float | None = None,
+    exit_time: str | None = None,
+) -> dict[str, Any]:
+    """Close a journal row using the manually observed debit to close."""
+    if str(trade.get("status", "")).upper() != "OPEN":
+        raise ValueError("Only OPEN paper trades can be closed.")
+    if exit_debit < 0:
+        raise ValueError("Exit debit cannot be negative.")
+    total_fees = float(trade.get("fees", 0.0) if fees is None else fees)
+    if total_fees < 0:
+        raise ValueError("Fees cannot be negative.")
+    closed = dict(trade)
+    closed.update({
+        "status": "CLOSED",
+        "exit_time": exit_time or datetime.now(UTC).isoformat(),
+        "exit_debit": float(exit_debit),
+        "fees": total_fees,
+        "realized_pnl": (
+            (float(trade["entry_credit"]) - float(exit_debit))
+            * int(trade["contracts"])
+            * int(trade.get("multiplier", 100))
+            - total_fees
+        ),
+    })
+    return closed

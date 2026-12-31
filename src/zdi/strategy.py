@@ -285,8 +285,8 @@ def evaluate_vertical_spreads(
 
     if not candidates:
         reason = "No vertical spread met positive-credit, defined-risk and configured risk constraints."
-        if any(value is not None for value in (max_risk_per_spread, max_risk_per_condor, max_risk_per_butterfly)):
-            reason += " Candidate-specific maximum-risk limits were applied."
+        if max_risk_per_spread is not None:
+            reason += f" Maximum allowed risk was ${max_risk_per_spread:,.0f}."
         return {"status": "WAIT", "reason": reason, "candidates": []}
 
     candidates.sort(key=lambda item: (

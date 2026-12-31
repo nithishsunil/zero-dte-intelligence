@@ -14,6 +14,37 @@ def test_trade_summary_metrics():
     assert result["profit_factor"] == pytest.approx(125 / 75)
 
 
+
+def test_trade_summary_includes_reported_risk_return_and_realized_drawdown():
+    trades = normalize_trade_log(pd.DataFrame({
+        "pnl": [100, -150, 200],
+        "risk": [400, 300, 500],
+        "closeDate": [
+            "2026-12-23 10:40:00",
+            "2026-12-23 11:10:00",
+            "2026-12-23 12:00:00",
+        ],
+    }))
+    result = summarize_trades(trades)
+    assert result["total_reported_risk"] == 1200
+    assert result["return_on_reported_risk"] == pytest.approx(150 / 1200)
+    assert result["max_realized_drawdown"] == 50
+    assert result["average_win"] == 150
+    assert result["average_loss"] == -150
+
+
+def test_trade_type_breakdown_reports_return_on_reported_risk():
+    from zdi.analytics import trade_type_breakdown
+
+    trades = normalize_trade_log(pd.DataFrame({
+        "type": ["putspread", "putspread"],
+        "pnl": [100, -50],
+        "risk": [400, 600],
+    }))
+    result = trade_type_breakdown(trades).iloc[0]
+    assert result["total_reported_risk"] == 1000
+    assert result["return_on_reported_risk"] == pytest.approx(0.05)
+
 def test_trade_type_breakdown_reports_win_rate_profit_factor_and_risk():
     from zdi.analytics import trade_type_breakdown
 

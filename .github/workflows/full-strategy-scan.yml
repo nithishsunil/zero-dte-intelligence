@@ -1,6 +1,12 @@
-name: Full ZDI SPX strategy scan
+name: Full ZDI SPX strategy scan and Alpaca Paper execution
+
+concurrency:
+  group: zdi-alpaca-paper-scan
+  cancel-in-progress: false
 
 on:
+  schedule:
+    - cron: "*/30 13-20 * * 1-5"
   workflow_dispatch:
     inputs:
       sample_minutes:
@@ -24,13 +30,19 @@ jobs:
     env:
       PUBLIC_SECRET_KEY: ${{ secrets.PUBLIC_SECRET_KEY }}
       PUBLIC_ACCOUNT_NUMBER: ${{ secrets.PUBLIC_ACCOUNT_NUMBER }}
+      AL_PAPER_KEY: ${{ secrets.AL_PAPER_KEY }}
+      AL_PAPER_SECRET: ${{ secrets.AL_PAPER_SECRET }}
       ZDI_MAX_RISK_PER_CREDIT_SPREAD: ${{ vars.ZDI_MAX_RISK_PER_CREDIT_SPREAD }}
       ZDI_MAX_RISK_PER_IRON_CONDOR: ${{ vars.ZDI_MAX_RISK_PER_IRON_CONDOR }}
       ZDI_MAX_RISK_PER_IRON_BUTTERFLY: ${{ vars.ZDI_MAX_RISK_PER_IRON_BUTTERFLY }}
       ZDI_MAX_RISK_PER_LONG_CALL: ${{ vars.ZDI_MAX_RISK_PER_LONG_CALL }}
       ZDI_MAX_RISK_PER_LONG_PUT: ${{ vars.ZDI_MAX_RISK_PER_LONG_PUT }}
-      SAMPLE_MINUTES: ${{ inputs.sample_minutes }}
-      SAMPLE_INTERVAL_SECONDS: ${{ inputs.sample_interval_seconds }}
+      SAMPLE_MINUTES: ${{ inputs.sample_minutes || 20 }}
+      SAMPLE_INTERVAL_SECONDS: ${{ inputs.sample_interval_seconds || 60 }}
+      ZDI_MIN_AUTO_ORDER_SCORE: ${{ vars.ZDI_MIN_AUTO_ORDER_SCORE || 70 }}
+      ZDI_MAX_ORDERS_PER_SCAN: ${{ vars.ZDI_MAX_ORDERS_PER_SCAN || 1 }}
+      ZDI_MAX_ORDERS_PER_DAY: ${{ vars.ZDI_MAX_ORDERS_PER_DAY || 1 }}
+      ZDI_MAX_CONTRACTS_PER_ORDER: ${{ vars.ZDI_MAX_CONTRACTS_PER_ORDER || 1 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -43,11 +55,11 @@ jobs:
           pip install -e .
       - name: Validate credentials
         run: |
-          if [ -z "$PUBLIC_SECRET_KEY" ] || [ -z "$PUBLIC_ACCOUNT_NUMBER" ]; then
-            echo "::error::Add PUBLIC_SECRET_KEY and PUBLIC_ACCOUNT_NUMBER to repository Actions secrets."
+          if [ -z "$PUBLIC_SECRET_KEY" ] || [ -z "$PUBLIC_ACCOUNT_NUMBER" ] || [ -z "$AL_PAPER_KEY" ] || [ -z "$AL_PAPER_SECRET" ]; then
+            echo "::error::Add PUBLIC_SECRET_KEY, PUBLIC_ACCOUNT_NUMBER, AL_PAPER_KEY and AL_PAPER_SECRET to repository Actions secrets."
             exit 2
           fi
-      - name: Run full read-only strategy evaluation
+      - name: Run full strategy scan and automatic Alpaca Paper execution
         run: |
           python scripts/run_strategy_scan.py \
             --sample-minutes "$SAMPLE_MINUTES" \

@@ -11,7 +11,7 @@ The dashboard includes a read-only SPX index-options connector:
 - Use the retrieved SPX spot to identify ATM strikes automatically; a manual spot override remains available.
 - Retain provider bid/ask timestamps and display quote age when timestamps are available.
 - Fetch only on user request; short-lived cache prevents unnecessary repeat requests.
-- No order placement, portfolio access, or broker execution code is included.
+- This Public.com connector is read-only. Broker execution is isolated in the separate Alpaca Paper adapter described below.
 
 Set these server-side environment secrets (never commit them):
 - `PUBLIC_SECRET_KEY`: Public API secret key.
@@ -26,6 +26,10 @@ For local development, create an **untracked** `auth.properties` file in the rep
 PUBLIC_SECRET_KEY = "your-public-secret"
 PUBLIC_ACCOUNT_NUMBER = "your-public-account-number"
 
+[ALPACA]
+AL_PAPER_KEY = "your-alpaca-paper-key"
+AL_PAPER_SECRET = "your-alpaca-paper-secret"
+
 [RISK]
 # Legacy shared fallback for credit spreads and neutral structures.
 MAX_RISK_PER_SPREAD = 500
@@ -37,7 +41,7 @@ MAX_RISK_PER_LONG_CALL = 1000
 MAX_RISK_PER_LONG_PUT = 1000
 ```
 
-The loader reads this file automatically. Environment variables take precedence and support GitHub Actions. Both `PUBLIC_ACCOUNT_NUMBER` and the older `PUBLIC_ACCOUNT_ID` environment/property alias are accepted. The file is ignored by Git; never commit it or share its contents. The optional `[TRADINGVIEW]` section is not read by ZDI.
+The loaders read this file automatically. Environment variables take precedence and support GitHub Actions. In GitHub repository Actions secrets, use the same names: `AL_PAPER_KEY` and `AL_PAPER_SECRET`. Never use live Alpaca credentials. Both `PUBLIC_ACCOUNT_NUMBER` and the older `PUBLIC_ACCOUNT_ID` environment/property alias are accepted. The file is ignored by Git; never commit it or share its contents. The optional `[TRADINGVIEW]` section is not read by ZDI.
 
 ## Run locally
 
@@ -55,7 +59,7 @@ TradingView's terms restrict automated extraction, undocumented endpoints, and n
 
 ## Guardrails
 
-- No order placement or automatic execution.
+- Hosted execution is paper-only and pinned to Alpaca's paper API endpoint; there is no live endpoint or live credential path.
 - No naked short calls or puts in future strategy modules.
 - Missing or stale timestamps remain visible; unknown freshness is never labelled live.
 - The candidate selector uses configurable per-strategy maximum estimated-loss filters. Defaults are $500 for credit spreads, iron condors and iron butterflies, and $1,000 for Long Calls and Long Puts. Set MAX_RISK_PER_CREDIT_SPREAD, MAX_RISK_PER_IRON_CONDOR, MAX_RISK_PER_IRON_BUTTERFLY, MAX_RISK_PER_LONG_CALL or MAX_RISK_PER_LONG_PUT under [RISK] in the untracked auth.properties file. Matching GitHub Actions overrides are ZDI_MAX_RISK_PER_CREDIT_SPREAD, ZDI_MAX_RISK_PER_IRON_CONDOR, ZDI_MAX_RISK_PER_IRON_BUTTERFLY, ZDI_MAX_RISK_PER_LONG_CALL and ZDI_MAX_RISK_PER_LONG_PUT. The legacy MAX_RISK_PER_SPREAD / ZDI_MAX_RISK_PER_SPREAD remains supported as a shared fallback for the three existing spread/neutral strategies; a strategy-specific setting takes precedence. Long-option limits are independent. These are research-candidate filters based on displayed bid/ask estimates, not account-level risk controls or execution safeguards. The discussed $5,000 capital budget and $2,000 daily-loss limit remain provisional research inputs, not active execution controls.
@@ -70,7 +74,7 @@ The options-chain panel also reports an OI-based gamma exposure proxy, approxima
 
 ## Directional defined-risk setup evaluation
 
-The dashboard can rank bullish put-credit or bearish call-credit vertical candidates when a sampled SPX regime and a fresh/liquid options chain are both available. Short-leg credit is priced at bid and long-leg debit at ask; widths are selected from listed strikes. Candidate output includes max profit, max loss, break-even and entry/invalidation notes. Neutral/mixed regimes remain **WAIT** in this first directional evaluator; no neutral structure is auto-selected. The evaluator uses displayed quotes, does not model fills/fees/slippage, is not a trade signal, and never submits orders or creates uncovered short options.
+The dashboard can rank bullish put-credit or bearish call-credit vertical candidates when a sampled SPX regime and a fresh/liquid options chain are both available. Short-leg credit is priced at bid and long-leg debit at ask; widths are selected from listed strikes. Candidate output includes max profit, max loss, break-even and entry/invalidation notes. Neutral/mixed regimes are handled by the separate adaptive neutral evaluator below. This dashboard candidate evaluator uses displayed quotes, does not model fills/fees/slippage, is not a trade signal, and never submits orders or creates uncovered short options.
 
 
 
@@ -80,7 +84,7 @@ Directional vertical candidates are ranked with a transparent 0–100 heuristic 
 
 Directional CSV output includes SPX spot, short-strike distance in points and percent, oldest leg quote age, oldest available leg timestamp, spot quote age, profit-to-risk ratio, and risk-to-reward ratio. The legacy `risk_reward` field remains as an alias for compatibility; new consumers should use `profit_to_risk_ratio` and `risk_to_reward`. Profit-to-risk is max profit divided by max loss; risk-to-reward is max loss divided by max profit.
 
-The dashboard highlights the top-ranked directional candidate and keeps the remaining qualifying candidates under an alternatives expander. It also offers a CSV download of the ranked list. The suggested manual review window is 09:45–14:30 America/New_York, with 14:30 ET as the latest entry time and 16:00 ET as the existing time-exit reference. Each candidate records its ET evaluation timestamp and whether the window is currently open; candidates generated outside the window remain research-only and must not be treated as current entries. This window is an explicit conservative workflow guardrail, not a time-of-day edge established by backtesting. The entry trigger requires refreshed quotes, confirmation that SPX remains on the safe side of the short strike, and confirmation that the sampled EMA/regime structure remains aligned. No entry is automated.
+The dashboard highlights the top-ranked directional candidate and keeps the remaining qualifying candidates under an alternatives expander. It also offers a CSV download of the ranked list. The suggested manual review window is 09:45–14:30 America/New_York, with 14:30 ET as the latest entry time and 16:00 ET as the existing time-exit reference. Each candidate records its ET evaluation timestamp and whether the window is currently open; candidates generated outside the window remain research-only and must not be treated as current entries. This window is an explicit conservative workflow guardrail, not a time-of-day edge established by backtesting. The entry trigger requires refreshed quotes, confirmation that SPX remains on the safe side of the short strike, and confirmation that the sampled EMA/regime structure remains aligned. The dashboard remains analysis-only; hosted GitHub Actions execution is described below.
 
 Missing quote-age evidence receives no freshness score; stale/missing quotes remain subject to the existing fail-closed quote and market-readiness gates. A manual spot override can still be used for analysis, but it does not create a verified Public spot timestamp.
 
@@ -94,7 +98,7 @@ When the sampled SPX regime is neutral/mixed, the dashboard evaluates defined-ri
 
 In a bullish sampled regime, ZDI ranks outright long calls; in a bearish sampled regime, it ranks outright long puts. The ask is the conservative entry debit. Total premium risk is ask multiplied by contract multiplier and quantity; it is checked against independent $1,000 default caps for calls and puts. Break-even is strike plus debit for calls and strike minus debit for puts. Long-call profit is theoretically unlimited; long-put profit is capped by the strike value if SPX settles at zero. Ranking balances delta fit, ATM proximity, quote freshness, displayed spread quality and risk-budget fit. Scores are heuristics, not probabilities or validated predictive edges.
 
-Long options require exact same-day expiry, fresh/valid/liquid quotes, positive ask and directionally consistent delta. They are displayed separately from credit spreads and are not added to the credit-only manual paper journal. No order is sent; fees, slippage, fills and expiration/exercise mechanics are not modeled.
+Long options require exact same-day expiry, fresh/valid/liquid quotes, positive ask and directionally consistent delta. They are displayed separately from credit spreads and are not added to the credit-only manual paper journal. The hosted runner can submit them as single-leg Alpaca Paper limit orders; fees, slippage and actual fills remain broker-dependent.
 
 ## Trade-log performance analytics
 
@@ -114,9 +118,39 @@ Each defined-risk candidate now includes a research-only management reference: a
 
 ## GitHub Actions full strategy scan
 
-Run Actions > Full ZDI SPX strategy scan > Run workflow to execute the read-only engine on a hosted runner. The default run samples fresh Public.com SPX spot quotes for 20 minutes (21 polls at 60-second intervals), builds at least 20 locally sampled one-minute bars, classifies the regime, fetches the exact same-day SPX option chain, applies quote/readiness gates, and evaluates every strategy eligible for that regime. Bullish runs evaluate bull put credit spreads and long calls; bearish runs evaluate bear call credit spreads and long puts; neutral/mixed runs evaluate iron condors and short iron butterflies. Ineligible strategies are explicitly marked SUPPRESSED.
+The Full ZDI SPX strategy scan and Alpaca Paper execution workflow runs automatically every 30 minutes on weekdays during a broad UTC market window, and can also be started manually from Actions > Full ZDI SPX strategy scan and Alpaca Paper execution > Run workflow. The default run samples fresh Public.com SPX spot quotes for 20 minutes (21 polls at 60-second intervals), builds at least 20 locally sampled one-minute bars, classifies the regime, fetches the exact same-day SPX option chain, applies quote/readiness gates, and evaluates every strategy eligible for that regime. Bullish runs evaluate bull put credit spreads and long calls; bearish runs evaluate bear call credit spreads and long puts; neutral/mixed runs evaluate iron condors and short iron butterflies. Ineligible strategies are explicitly marked SUPPRESSED.
 
-The workflow uploads the zdi-full-strategy-scan artifact with JSON, Markdown, CSV candidate rankings, the prepared chain, sampled bars and raw spot samples. If quote freshness or chain readiness fails, the report records WAIT rather than bypassing the gate. The workflow is read-only and never submits orders. Default strategy risk caps apply unless optional repository Actions variables override them.
+The workflow uploads the zdi-full-strategy-scan artifact with JSON, Markdown, CSV candidate rankings, the prepared chain, sampled bars, raw spot samples and Alpaca execution outcomes. If quote freshness or chain readiness fails, the report records WAIT rather than bypassing the gate. After analysis, it automatically submits the highest-ranked eligible candidate to Alpaca Paper when all execution gates pass.
+
+
+## Automatic Alpaca Paper execution
+
+ZDI uses **Public.com for read-only market data** and **Alpaca Paper for order execution**. Add these GitHub Actions repository secrets (never commit credentials):
+- `AL_PAPER_KEY`
+- `AL_PAPER_SECRET`
+
+The execution adapter is permanently pinned to `https://paper-api.alpaca.markets`; there is no configurable live endpoint. It verifies the paper account is active and not blocked, checks the effective options approval level, and looks up every SPXW contract with Alpaca before submitting. Index-option access must be enabled for the Alpaca account; Level 3 is required for multi-leg credit spreads, iron condors and iron butterflies, while Level 2 is sufficient for long calls/puts.
+
+Automatic submission gates:
+- Only exact same-day **SPXW PM-settled** contracts; AM-settled SPX monthlies are rejected.
+- Entry window 09:45–14:30 America/New_York.
+- SPX spot quote and every candidate leg quote must have known freshness no older than 120 seconds.
+- Candidate ranking score at least 70/100. This is a heuristic filter, not a probability of profit.
+- Existing per-strategy estimated maximum-loss caps remain mandatory.
+- One contract per order, one order per scan, one ZDI order per day and no existing SPX/SPXW position or open SPX order by default.
+- The highest-ranked qualifying candidate is submitted; lower-ranked candidates are not also opened by default.
+- Multi-leg credit spreads, iron condors and iron butterflies are submitted as one Alpaca MLeg limit order. Alpaca's MLeg convention uses a negative limit price for a credit. Long calls/puts use single-leg buy limit orders with a positive debit limit.
+- A deterministic client order ID, daily order-history check and open-position/open-order check prevent repeat submissions.
+
+Optional GitHub Actions repository variables can adjust the conservative defaults:
+- `ZDI_MIN_AUTO_ORDER_SCORE` (default 70)
+- `ZDI_MAX_ORDERS_PER_SCAN` (default 1)
+- `ZDI_MAX_ORDERS_PER_DAY` (default 1)
+- `ZDI_MAX_CONTRACTS_PER_ORDER` (default 1)
+
+The workflow is scheduled every 30 minutes on weekdays using UTC cron, and only submits during the New York entry window. Manual workflow dispatch also runs the same automatic paper-execution path. The first scan requires at least 20 minutes of valid sampled SPX quotes.
+
+**Execution scope:** This release submits opening orders only. It does not automatically close, replace or cancel filled positions, attach take-profit/stop-loss orders, or manage partial fills. Orders are DAY limit orders; unfilled orders may expire at the end of the session. Open SPX positions block further ZDI entries. Review Alpaca Paper fills and positions. If the paper account lacks SPX/SPXW index-option enablement or required options level, ZDI fails closed and submits nothing. Paper fills do not predict live fills, and this feature must never be pointed at a live account.
 
 ## Manual paper-account testing
 
@@ -129,4 +163,4 @@ The dashboard includes a paper journal for defined-risk candidates. It does NOT 
 5. Manage and close the position manually in the paper account. After all legs are confirmed closed, enter the actual net debit to close and total fees in the journal.
 6. Download the journal CSV after each session; upload it on the next session to continue the record.
 
-The journal records the entry-time SPX spot, sampled regime, RSI, EMA and ATR context alongside each paper trade, then summarizes closed paper outcomes by regime and strategy. It calculates realized P&L as (actual entry credit minus actual exit debit) multiplied by contracts and 100, minus total fees. Open positions have no live mark-to-market, and the journal does not persist unless its CSV is downloaded. It does not model partial fills, legging risk, assignment/exercise, broker buying-power rules or live order routing. Paper fills may differ materially from real fills. Do not use live-account credentials or enable live execution; no execution integration exists in this MVP.
+The journal records the entry-time SPX spot, sampled regime, RSI, EMA and ATR context alongside each paper trade, then summarizes closed paper outcomes by regime and strategy. It calculates realized P&L as (actual entry credit minus actual exit debit) multiplied by contracts and 100, minus total fees. Open positions have no live mark-to-market, and the journal does not persist unless its CSV is downloaded. It does not model partial fills, legging risk, assignment/exercise, broker buying-power rules or live order routing. Paper fills may differ materially from real fills. The journal itself does not route or manage broker orders; automated paper entry is handled separately by the Alpaca Paper workflow above. Do not use live-account credentials or enable live execution.

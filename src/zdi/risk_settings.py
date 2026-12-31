@@ -1,4 +1,4 @@
-"""Local risk-selection settings for research candidate filtering."""
+"""Configurable per-strategy risk ceilings for research candidate filtering."""
 from __future__ import annotations
 
 import configparser
@@ -6,28 +6,64 @@ import math
 import os
 from pathlib import Path
 
-DEFAULT_MAX_RISK_PER_SPREAD = 500.0
+DEFAULT_RISK_LIMITS = {
+    "credit_spread": 500.0,
+    "iron_condor": 500.0,
+    "iron_butterfly": 500.0,
+    "long_call": 1000.0,
+    "long_put": 1000.0,
+}
+LEGACY_ENV = "ZDI_MAX_RISK_PER_SPREAD"
+LEGACY_PROPERTY = "MAX_RISK_PER_SPREAD"
+
+
+def _parse_limit(raw: str, name: str) -> float:
+    try:
+        value = float(raw.strip().strip('"').strip("'"))
+    except (AttributeError, ValueError) as exc:
+        raise ValueError(f"{name} must be numeric.") from exc
+    if not math.isfinite(value) or value <= 0:
+        raise ValueError(f"{name} must be a finite amount greater than zero.")
+    return value
+
+
+def load_strategy_risk_limits() -> dict[str, float]:
+    """Load per-strategy limits; strategy-specific env vars override properties.
+
+    Legacy ZDI_MAX_RISK_PER_SPREAD / MAX_RISK_PER_SPREAD remains supported
+    as the fallback for credit spreads, iron condors and iron butterflies.
+    Long options have independent $1,000 defaults.
+    """
+    properties_path = Path(__file__).resolve().parents[2] / "auth.properties"
+    parser = configparser.ConfigParser()
+    if properties_path.is_file():
+        parser.read(properties_path, encoding="utf-8")
+    limits = dict(DEFAULT_RISK_LIMITS)
+    legacy_raw = os.getenv(LEGACY_ENV)
+    if legacy_raw is None:
+        legacy_raw = parser.get("RISK", LEGACY_PROPERTY, fallback=None)
+    if legacy_raw is not None and legacy_raw.strip():
+        legacy = _parse_limit(legacy_raw, LEGACY_ENV)
+        for key in ("credit_spread", "iron_condor", "iron_butterfly"):
+            limits[key] = legacy
+
+    properties = {
+        "credit_spread": "MAX_RISK_PER_CREDIT_SPREAD",
+        "iron_condor": "MAX_RISK_PER_IRON_CONDOR",
+        "iron_butterfly": "MAX_RISK_PER_IRON_BUTTERFLY",
+        "long_call": "MAX_RISK_PER_LONG_CALL",
+        "long_put": "MAX_RISK_PER_LONG_PUT",
+    }
+    for strategy, property_name in properties.items():
+        env_name = f"ZDI_{property_name}"
+        raw = os.getenv(env_name)
+        if raw is None:
+            raw = parser.get("RISK", property_name, fallback=None)
+        if raw is not None and raw.strip():
+            limits[strategy] = _parse_limit(raw, env_name)
+    return limits
 
 
 def load_max_risk_per_spread() -> float:
-    """Load the per-spread estimated-loss ceiling; default conservatively to $500.
-
-    Environment override: ZDI_MAX_RISK_PER_SPREAD.
-    Local properties: [RISK] MAX_RISK_PER_SPREAD in auth.properties.
-    """
-    raw = os.getenv("ZDI_MAX_RISK_PER_SPREAD")
-    if raw is None:
-        properties_path = Path(__file__).resolve().parents[2] / "auth.properties"
-        if properties_path.is_file():
-            parser = configparser.ConfigParser()
-            parser.read(properties_path, encoding="utf-8")
-            raw = parser.get("RISK", "MAX_RISK_PER_SPREAD", fallback=None)
-    if raw is None or not raw.strip():
-        return DEFAULT_MAX_RISK_PER_SPREAD
-    try:
-        value = float(raw.strip().strip('"').strip("'"))
-    except ValueError as exc:
-        raise ValueError("ZDI_MAX_RISK_PER_SPREAD / [RISK] MAX_RISK_PER_SPREAD must be numeric.") from exc
-    if not math.isfinite(value) or value <= 0:
-        raise ValueError("Maximum risk per spread must be a finite amount greater than zero.")
-    return value
+    """Backward-compatible loader for the legacy shared spread limit."""
+    return load_strategy_risk_limits()["credit_spread"]

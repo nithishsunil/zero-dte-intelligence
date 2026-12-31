@@ -325,6 +325,8 @@ def evaluate_neutral_structures(
     butterfly_min_abs_delta: float = 0.35,
     butterfly_max_abs_delta: float = 0.65,
     max_risk_per_spread: float | None = None,
+    max_risk_per_condor: float | None = None,
+    max_risk_per_butterfly: float | None = None,
     contracts: int = 1,
     multiplier: int = 100,
     expected_expiration: str | None = None,
@@ -380,7 +382,12 @@ def evaluate_neutral_structures(
         max_loss = (max(put_width, call_width) - credit) * multiplier * contracts
         if put_width <= 0 or call_width <= 0 or credit <= 0 or max_loss <= 0:
             return
-        if max_risk_per_spread is not None and max_loss > max_risk_per_spread:
+        risk_cap = (
+            max_risk_per_butterfly if name == "IRON BUTTERFLY" else max_risk_per_condor
+        )
+        if risk_cap is None:
+            risk_cap = max_risk_per_spread
+        if risk_cap is not None and max_loss > risk_cap:
             return
 
         # Explicit execution-side leg marks make the four-leg estimate auditable.
@@ -449,8 +456,8 @@ def evaluate_neutral_structures(
             "profit_to_risk_ratio": max_profit / max_loss,
             "risk_to_reward": max_loss / max_profit,
             "risk_reward": max_profit / max_loss,
-            "max_risk_per_spread": max_risk_per_spread,
-            "risk_cap_passed": max_risk_per_spread is None or max_loss <= max_risk_per_spread,
+            "max_risk_per_spread": risk_cap,
+            "risk_cap_passed": risk_cap is None or max_loss <= risk_cap,
             "quote_age_seconds": float(quote_ages.max()) if len(quote_ages) == 4 else None,
             "quote_timestamp_oldest": oldest_quote,
             "legs_detail": leg_details,

@@ -27,7 +27,14 @@ PUBLIC_SECRET_KEY = "your-public-secret"
 PUBLIC_ACCOUNT_NUMBER = "your-public-account-number"
 
 [RISK]
+# Legacy shared fallback for credit spreads and neutral structures.
 MAX_RISK_PER_SPREAD = 500
+# Optional strategy-specific overrides; these take precedence over the legacy value.
+MAX_RISK_PER_CREDIT_SPREAD = 500
+MAX_RISK_PER_IRON_CONDOR = 500
+MAX_RISK_PER_IRON_BUTTERFLY = 500
+MAX_RISK_PER_LONG_CALL = 1000
+MAX_RISK_PER_LONG_PUT = 1000
 ```
 
 The loader reads this file automatically. Environment variables take precedence and support GitHub Actions. Both `PUBLIC_ACCOUNT_NUMBER` and the older `PUBLIC_ACCOUNT_ID` environment/property alias are accepted. The file is ignored by Git; never commit it or share its contents. The optional `[TRADINGVIEW]` section is not read by ZDI.
@@ -51,7 +58,7 @@ TradingView's terms restrict automated extraction, undocumented endpoints, and n
 - No order placement or automatic execution.
 - No naked short calls or puts in future strategy modules.
 - Missing or stale timestamps remain visible; unknown freshness is never labelled live.
-- The candidate selector applies a configurable **$500 maximum estimated loss per spread** by default. Set `[RISK] MAX_RISK_PER_SPREAD = 500` in the untracked `auth.properties` file, or override it with `ZDI_MAX_RISK_PER_SPREAD`. This is a research-candidate filter based on displayed bid/ask estimates, not an account-level risk control or execution safeguard. The discussed $5,000 capital budget and $2,000 daily-loss limit remain provisional research inputs, not active execution controls.
+- The candidate selector uses configurable per-strategy maximum estimated-loss filters. Defaults are $500 for credit spreads, iron condors and iron butterflies, and $1,000 for Long Calls and Long Puts. Set MAX_RISK_PER_CREDIT_SPREAD, MAX_RISK_PER_IRON_CONDOR, MAX_RISK_PER_IRON_BUTTERFLY, MAX_RISK_PER_LONG_CALL or MAX_RISK_PER_LONG_PUT under [RISK] in the untracked auth.properties file. Matching GitHub Actions overrides are ZDI_MAX_RISK_PER_CREDIT_SPREAD, ZDI_MAX_RISK_PER_IRON_CONDOR, ZDI_MAX_RISK_PER_IRON_BUTTERFLY, ZDI_MAX_RISK_PER_LONG_CALL and ZDI_MAX_RISK_PER_LONG_PUT. The legacy MAX_RISK_PER_SPREAD / ZDI_MAX_RISK_PER_SPREAD remains supported as a shared fallback for the three existing spread/neutral strategies; a strategy-specific setting takes precedence. Long-option limits are independent. These are research-candidate filters based on displayed bid/ask estimates, not account-level risk controls or execution safeguards. The discussed $5,000 capital budget and $2,000 daily-loss limit remain provisional research inputs, not active execution controls.
 
 
 ## Live SPX tape and gamma levels

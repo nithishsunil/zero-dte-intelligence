@@ -17,6 +17,7 @@ def create_paper_trade(
     contracts: int = 1,
     fees: float = 0.0,
     entry_time: str | None = None,
+    max_risk: float | None = None,
 ) -> dict[str, Any]:
     """Create an OPEN journal row from a manually confirmed paper fill."""
     if not candidate.get("defined_risk"):
@@ -32,6 +33,9 @@ def create_paper_trade(
         raise ValueError("Candidate contract sizing is invalid.")
     max_loss_per_contract = float(candidate["max_loss"]) / base_contracts
     max_profit_per_contract = float(candidate["max_profit"]) / base_contracts
+    estimated_max_loss = max_loss_per_contract * contracts
+    if max_risk is not None and estimated_max_loss > max_risk:
+        raise ValueError(f"Estimated paper position risk ${estimated_max_loss:,.2f} exceeds the configured ${max_risk:,.2f} cap.")
     return {
         "trade_id": uuid4().hex[:12],
         "status": "OPEN",
@@ -60,7 +64,7 @@ def create_paper_trade(
         "multiplier": 100,
         "fees": float(fees),
         "estimated_max_profit": max_profit_per_contract * contracts,
-        "estimated_max_loss": max_loss_per_contract * contracts,
+        "estimated_max_loss": estimated_max_loss,
         "realized_pnl": None,
         "paper_fill_source": "MANUAL PAPER-ACCOUNT ENTRY",
         "notes": "Manual paper fill; verify all legs and quantities in the broker simulator.",

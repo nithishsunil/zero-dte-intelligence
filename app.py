@@ -18,6 +18,7 @@ from zdi.analytics import (
     trade_type_breakdown,
 )
 from zdi.ingestion import normalize_chain, normalize_trade_log
+from zdi.paper import close_paper_trade, create_paper_trade, summarize_paper_trades
 from zdi.public_data import (
     PublicAPIError,
     PublicMarketDataClient,
@@ -36,6 +37,9 @@ st.caption(f"Candidate risk filter: maximum estimated loss ${MAX_RISK_PER_SPREAD
 with st.sidebar:
     st.header("Market data")
     use_public = st.checkbox("Connect to Public.com SPX chain", value=False)
+    if not use_public:
+        st.session_state["latest_candidates"] = []
+        st.session_state["latest_candidate_context"] = {}
     st.caption("Local: auth.properties · GitHub Actions: repository secrets.")
     st.divider()
     st.header("Upload data")
@@ -46,6 +50,8 @@ with st.sidebar:
     st.caption("When connected, Public.com supplies the default SPX spot quote.")
 
 def render_chain_panel(raw_chain: pd.DataFrame, source_label: str, current_spot: float) -> None:
+    st.session_state["latest_candidates"] = []
+    st.session_state["latest_candidate_context"] = {}
     prepared = prepare_chain(raw_chain, current_spot if current_spot > 0 else None)
     readiness = assess_market_readiness(prepared, current_spot if current_spot > 0 else None)
     st.session_state["prepared_chain"] = prepared
@@ -131,16 +137,21 @@ def render_chain_panel(raw_chain: pd.DataFrame, source_label: str, current_spot:
                 max_risk_per_spread=MAX_RISK_PER_SPREAD,
             )
         if setup["status"] == "CANDIDATES":
+            st.session_state["latest_candidates"] = setup["candidates"]
+            st.session_state["latest_candidate_context"] = {**market_snapshot, "spot": current_spot}
             st.success(f"{setup['candidate_count']} defined-risk candidate(s) passed the current filters.")
             st.dataframe(pd.DataFrame(setup["candidates"]), use_container_width=True, hide_index=True)
             st.info(setup["reason"])
         else:
+            st.session_state["latest_candidates"] = []
             st.warning(f"WAIT — {setup['reason']}")
     st.caption("READY FOR ANALYSIS means only that basic data checks passed. It is not a trade signal or execution approval.")
 
 if use_public:
     public_secret, public_account = load_public_credentials()
     if not public_secret or not public_account:
+        st.session_state["latest_candidates"] = []
+        st.session_state["latest_candidate_context"] = {}
         st.error("Public credentials are not configured. Add a [PUBLIC] section to local auth.properties or configure PUBLIC_SECRET_KEY and PUBLIC_ACCOUNT_NUMBER as server secrets.")
     else:
         @st.fragment(run_every="15s")
@@ -261,6 +272,7 @@ if use_public:
                             effective_spot,
                         )
                     except (PublicAPIError, ValueError, TypeError, KeyError) as exc:
+                        st.session_state["latest_candidates"] = []
                         st.warning(f"Automatic SPX chain refresh unavailable: {exc}")
 
                 if expiry is not None:
@@ -345,3 +357,157 @@ if bars_file is not None:
 
 st.divider()
 st.caption("Research only. Public integration is read-only; no broker order endpoint is implemented.")
+
+
+@st.fragment(run_every="15s")
+def render_paper_journal() -> None:
+    """Record manual paper-account fills; this UI has no broker connection."""
+    st.header("Paper-account test journal")
+    st.warning(
+        "MANUAL SIMULATION ONLY — place and verify any paper order yourself in your "
+        "broker simulator, then enter the actual fills here. ZDI does not submit, "
+        "modify, or cancel orders. Never enter live-account fills."
+    )
+    if "paper_trades" not in st.session_state:
+        st.session_state["paper_trades"] = []
+
+    with st.expander("Load an existing paper journal CSV"):
+        journal_file = st.file_uploader(
+            "Existing ZDI paper journal", type=["csv"], key="paper_journal_upload"
+        )
+        if st.button("Load journal", disabled=journal_file is None):
+            loaded_frame = pd.read_csv(journal_file)
+            loaded_frame = loaded_frame.astype(object).where(pd.notna(loaded_frame), None)
+            st.session_state["paper_trades"] = loaded_frame.to_dict("records")
+            st.success(f"Loaded {len(loaded_frame)} paper-trade record(s).")
+
+    candidates = st.session_state.get("latest_candidates", [])
+    if candidates:
+        st.subheader("Record a manually confirmed paper entry")
+        st.caption(
+            "Select a current candidate, enter the net credit actually filled in the "
+            "paper account, and confirm quantity. Do not use the estimated candidate credit as a fill."
+        )
+        candidate_index = st.selectbox(
+            "Candidate",
+            options=list(range(len(candidates))),
+            format_func=lambda i: (
+                f"{candidates[i].get('strategy')} · "
+                f"{candidates[i].get('expiration')} · "
+                "estimated max loss " + format(candidates[i].get("max_loss", 0), ",.0f")
+            ),
+            key="paper_candidate_index",
+        )
+        selected = candidates[candidate_index]
+        leg_rows = []
+        for role, symbol_key, strike_key in (
+            ("Short", "short_symbol", "short_strike"),
+            ("Long", "long_symbol", "long_strike"),
+            ("Short put", "short_put_symbol", "short_put_strike"),
+            ("Long put", "long_put_symbol", "long_put_strike"),
+            ("Short call", "short_call_symbol", "short_call_strike"),
+            ("Long call", "long_call_symbol", "long_call_strike"),
+        ):
+            if selected.get(symbol_key):
+                leg_rows.append({
+                    "leg": role,
+                    "symbol": selected.get(symbol_key),
+                    "strike": selected.get(strike_key),
+                    "quantity": 1,
+                })
+        st.dataframe(pd.DataFrame(leg_rows), use_container_width=True, hide_index=True)
+        st.caption(
+            "Estimated max loss for the candidate sizing: "
+            + format(selected.get("max_loss", 0), ",.2f")
+            + " dollars. Verify every option symbol, side, quantity and expiry in the paper broker before submitting."
+        )
+        e1, e2, e3 = st.columns(3)
+        entry_credit = e1.number_input("Actual entry credit (points)", min_value=0.0, value=0.0, step=0.05, format="%.2f", key=f"paper_entry_credit_{candidate_index}")
+        per_contract_risk = float(selected.get("max_loss", 0)) / max(int(selected.get("contracts", 1) or 1), 1)
+        max_paper_contracts = max(1, min(100, int(MAX_RISK_PER_SPREAD // per_contract_risk))) if per_contract_risk > 0 else 1
+        entry_contracts = e2.number_input("Contracts filled", min_value=1, max_value=max_paper_contracts, value=1, step=1, key=f"paper_contracts_{candidate_index}")
+        e2.caption(f"Quantity capped by ${MAX_RISK_PER_SPREAD:,.0f} estimated risk per position.")
+        entry_fees = e3.number_input("Entry fees ($)", min_value=0.0, value=0.0, step=0.10, key=f"paper_entry_fees_{candidate_index}")
+        paper_account_confirmed = st.checkbox("I confirm the broker account is PAPER/SIMULATION, not live.", key=f"paper_account_confirmed_{candidate_index}")
+        entry_confirmed = st.checkbox("I verified every leg, same-day expiry, quantity and actual fill in the paper simulator.", key=f"paper_entry_confirmed_{candidate_index}")
+        if st.button("Record paper entry", type="primary", disabled=entry_credit <= 0 or not entry_confirmed or not paper_account_confirmed):
+            try:
+                trade = create_paper_trade(
+                    selected,
+                    entry_credit=entry_credit,
+                    contracts=int(entry_contracts),
+                    fees=entry_fees,
+                    max_risk=MAX_RISK_PER_SPREAD,
+                    market_context=st.session_state.get("latest_candidate_context", {}),
+                )
+                st.session_state["paper_trades"].append(trade)
+                st.success(f"Recorded paper trade {trade['trade_id']}.")
+            except (ValueError, KeyError, TypeError) as exc:
+                st.error(f"Paper entry not recorded: {exc}")
+    else:
+        st.info("No current qualified candidate to journal. The paper-entry form appears only after fresh data passes all strategy filters.")
+
+    trades = st.session_state["paper_trades"]
+    if trades:
+        open_trades = [trade for trade in trades if str(trade.get("status", "")).upper() == "OPEN"]
+        if open_trades:
+            st.subheader("Record a manually confirmed paper exit")
+            st.caption(
+                "First close the position in the broker simulator and verify all legs are filled. "
+                "Then enter the actual net debit to close and total fees."
+            )
+            trade_ids = [trade["trade_id"] for trade in open_trades]
+            selected_id = st.selectbox(
+                "Open paper trade", options=trade_ids,
+                format_func=lambda trade_id: next(
+                    str(t.get("strategy")) + " · " + str(t.get("entry_time_et", t.get("entry_time"))) + " ET · " + trade_id
+                    for t in open_trades if t["trade_id"] == trade_id
+                ),
+            )
+            selected_trade = next(trade for trade in open_trades if trade["trade_id"] == selected_id)
+            x1, x2 = st.columns(2)
+            exit_debit = x1.number_input("Actual exit debit (points)", min_value=0.0, value=0.0, step=0.05, format="%.2f")
+            total_fees = x2.number_input(
+                "Total entry + exit fees ($)", min_value=0.0,
+                value=float(selected_trade.get("fees") or 0.0), step=0.10,
+                key=f"paper_total_fees_{selected_id}",
+            )
+            exit_confirmed = st.checkbox("I verified every leg is fully closed in my paper simulator.", key=f"paper_exit_confirmed_{selected_id}")
+            if st.button("Record paper exit", disabled=not exit_confirmed):
+                try:
+                    idx = next(i for i, trade in enumerate(trades) if trade["trade_id"] == selected_id)
+                    st.session_state["paper_trades"][idx] = close_paper_trade(
+                        trades[idx], exit_debit=exit_debit, fees=total_fees
+                    )
+                    st.success(f"Closed paper journal record {selected_id}.")
+                    st.rerun()
+                except (ValueError, KeyError, TypeError, StopIteration) as exc:
+                    st.error(f"Paper exit not recorded: {exc}")
+        frame = pd.DataFrame(st.session_state["paper_trades"])
+        st.subheader("Paper journal records")
+        st.dataframe(frame, use_container_width=True, hide_index=True)
+        closed = frame.loc[frame["status"].eq("CLOSED")] if "status" in frame else pd.DataFrame()
+        if not closed.empty:
+            realized = pd.to_numeric(closed["realized_pnl"], errors="coerce")
+            m1, m2, m3 = st.columns(3)
+            m1.metric("Closed paper trades", f"{len(closed):,}")
+            m2.metric("Paper realized P&L", format(realized.sum(), ",.2f"))
+            m3.metric("Paper win rate", f"{(realized > 0).mean():.1%}")
+            by_regime = summarize_paper_trades(st.session_state["paper_trades"])
+            if not by_regime.empty:
+                st.markdown("**Paper results by entry regime and strategy**")
+                st.caption("Closed paper fills only. Treat small samples as exploratory; do not optimize from a handful of trades.")
+                st.dataframe(by_regime, use_container_width=True, hide_index=True)
+        st.download_button(
+            "Download paper journal CSV",
+            data=frame.to_csv(index=False).encode("utf-8"),
+            file_name="zdi_paper_trade_journal.csv",
+            mime="text/csv",
+        )
+    st.caption(
+        "Journal P&L uses actual manually entered net credit/debit and fees. Open trades have no live mark-to-market. "
+        "The CSV is your persistence/backup; download it before closing the browser."
+    )
+
+
+render_paper_journal()

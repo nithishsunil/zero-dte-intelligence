@@ -14,6 +14,7 @@ from zdi.alpaca_execution import (
     AlpacaExecutionError,
     AlpacaPaperClient,
     execute_qualifying_candidates,
+    load_alpaca_credentials,
     verify_paper_account,
 )
 from zdi.analytics import (
@@ -193,8 +194,7 @@ def main() -> int:
                     results[name] = {"status": "SUPPRESSED", "reason": "Not eligible in " + str(market["regime"]) + " regime.", "candidate_count": 0, "candidates": []}
         else:
             results = {name: {"status": "WAIT", "reason": str(readiness["reason"]), "candidate_count": 0, "candidates": []} for name in all_names}
-        alpaca_key = os.getenv("AL_PAPER_KEY", "").strip()
-        alpaca_secret = os.getenv("AL_PAPER_SECRET", "").strip()
+        alpaca_key, alpaca_secret = load_alpaca_credentials()
         if not alpaca_key or not alpaca_secret:
             execution_result = {"status": "BLOCKED", "reason": "AL_PAPER_KEY and AL_PAPER_SECRET are required; no order was submitted.", "orders": []}
         else:

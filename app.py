@@ -119,6 +119,19 @@ def render_chain_panel(raw_chain: pd.DataFrame, source_label: str, current_spot:
             return
         st.markdown("**Adaptive setup evaluation**")
         regime = str(market_snapshot.get("regime", "")).upper()
+        spot_quote = st.session_state.get("public_spot_quote") or {}
+        spot_quote_time = pd.to_datetime(
+            spot_quote.get("timestamp"), errors="coerce", utc=True
+        )
+        spot_quote_age = (
+            (pd.Timestamp.now(tz="UTC") - spot_quote_time).total_seconds()
+            if not pd.isna(spot_quote_time) else None
+        )
+        spot_quote_age = (
+            float(spot_quote_age)
+            if spot_quote_age is not None and 0 <= spot_quote_age <= 120
+            else None
+        )
         if regime in {"NEUTRAL", "NEUTRAL / MIXED"}:
             setup = evaluate_neutral_structures(
                 prepared,
@@ -135,12 +148,51 @@ def render_chain_panel(raw_chain: pd.DataFrame, source_label: str, current_spot:
                 current_spot,
                 expected_expiration=pd.Timestamp.now(tz="America/New_York").date().isoformat(),
                 max_risk_per_spread=MAX_RISK_PER_SPREAD,
+                spot_quote_age_seconds=spot_quote_age,
             )
         if setup["status"] == "CANDIDATES":
             st.session_state["latest_candidates"] = setup["candidates"]
             st.session_state["latest_candidate_context"] = {**market_snapshot, "spot": current_spot}
             st.success(f"{setup['candidate_count']} defined-risk candidate(s) passed the current filters.")
-            st.dataframe(pd.DataFrame(setup["candidates"]), use_container_width=True, hide_index=True)
+            best = setup["candidates"][0]
+            st.subheader("Best-ranked candidate · research review only")
+            st.markdown(
+                f"**{best['strategy']}** · Rank 1 · Composite score "
+                f"**{best.get('ranking_score', 0):.1f}/100**"
+            )
+            k1, k2, k3, k4, k5 = st.columns(5)
+            k1.metric("SPX spot", f"{best.get('spx_spot', current_spot):,.2f}")
+            k2.metric("Short strike", f"{best['short_strike']:,.0f}")
+            k3.metric("Credit / spread", f"${best['estimated_credit']:.2f} / "
+                      f"{best['width_points']:g} pts")
+            k4.metric("Max profit / loss", f"${best['max_profit']:.0f} / "
+                      f"${best['max_loss']:.0f}")
+            k5.metric("Profit / risk", f"{best.get('profit_to_risk_ratio', 0):.2f}")
+            st.caption(
+                f"Short strike distance: {best.get('short_distance_points', 0):.2f} pts "
+                f"({best.get('short_distance_pct', 0):.2%}) · "
+                f"oldest leg quote: {best.get('quote_age_seconds'):.1f}s"
+                if best.get("quote_age_seconds") is not None
+                else "Oldest leg quote age is unavailable."
+            )
+            st.info(best.get("ranking_reason", "Composite ranking details unavailable."))
+            st.markdown("**Entry window:** 09:45–14:30 America/New_York · "
+                        "**Latest entry:** 14:30 ET · **Time exit reference:** 16:00 ET")
+            st.warning(best.get("entry_trigger", best.get("entry_condition", "")))
+            st.caption(best.get("invalidation", ""))
+            st.download_button(
+                "Download ranked candidates CSV",
+                data=pd.DataFrame(setup["candidates"]).to_csv(index=False).encode("utf-8"),
+                file_name="zdi_ranked_candidates.csv",
+                mime="text/csv",
+            )
+            if len(setup["candidates"]) > 1:
+                with st.expander("Other qualifying candidates"):
+                    st.dataframe(
+                        pd.DataFrame(setup["candidates"][1:]),
+                        use_container_width=True,
+                        hide_index=True,
+                    )
             st.info(setup["reason"])
         else:
             st.session_state["latest_candidates"] = []

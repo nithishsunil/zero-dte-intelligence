@@ -79,3 +79,8 @@ Upload a CSV trade log to view descriptive realized outcomes:
 - Maximum realized drawdown, calculated from cumulative P&L in close-time order (falling back to entry time when close time is unavailable).
 
 The reported-risk ratio is **not** return on account equity, margin, or portfolio capital. It depends on the meaning and completeness of the export's `risk` field. Drawdown is based on the supplied trade records and does not account for intraday mark-to-market exposure, overlapping positions, fees not included in P&L, or unreported trades. Entry-hour groups with small samples are descriptive only and must not be used as standalone timing rules. None of these statistics forecasts future performance or creates trade signals.
+
+
+## Candidate management reference
+
+Each defined-risk candidate now includes a research-only management reference: a take-profit prompt at 50% of the estimated entry credit (the estimated close debit is 50% of the initial credit) and a time-exit reference of 16:00 America/New_York. These values are displayed for review only. They are not broker orders, guaranteed fills, or automated exits; refresh quotes and account for spreads, fees, slippage and expiration mechanics before making any independent decision. No numeric stop-loss is implied by this reference; the candidate maximum loss and invalidation notes remain separately visible.

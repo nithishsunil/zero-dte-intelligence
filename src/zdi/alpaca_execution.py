@@ -16,7 +16,7 @@ import httpx
 
 PAPER_API_URL = "https://paper-api.alpaca.markets"
 NEW_YORK = ZoneInfo("America/New_York")
-SPXW_SYMBOL = re.compile(r"^SPXW(\\d{6})([CP])\\d{8}$")
+SPXW_SYMBOL = re.compile(r"^SPXW(\d{6})([CP])\d{8}$")
 
 
 class AlpacaExecutionError(RuntimeError):
@@ -141,7 +141,7 @@ def build_order_payload(
             if strategy_key == "iron_butterfly" and float(short_put["strike"]) != float(short_call["strike"]):
                 raise AlpacaExecutionError("Short iron butterfly requires the put and call shorts at one center strike.")
             if strategy_key == "iron_condor" and float(short_put["strike"]) >= float(short_call["strike"]):
-                raise AlpacaExecutionError("Iron condor short put must be below the short call.");
+                raise AlpacaExecutionError("Iron condor short put must be below the short call.")
         else:
             raise AlpacaExecutionError(f"Unsupported strategy for automated execution: {strategy_key}")
 

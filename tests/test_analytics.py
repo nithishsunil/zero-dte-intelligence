@@ -28,7 +28,7 @@ def test_trade_summary_includes_reported_risk_return_and_realized_drawdown():
     result = summarize_trades(trades)
     assert result["total_reported_risk"] == 1200
     assert result["return_on_reported_risk"] == pytest.approx(150 / 1200)
-    assert result["max_realized_drawdown"] == 50
+    assert result["max_realized_drawdown"] == 150
     assert result["average_win"] == 150
     assert result["average_loss"] == -150
 

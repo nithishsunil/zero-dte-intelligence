@@ -26,7 +26,11 @@ from zdi.public_data import (
     load_public_credentials,
 )
 from zdi.risk_settings import load_strategy_risk_limits
-from zdi.strategy import evaluate_neutral_structures, evaluate_vertical_spreads
+from zdi.strategy import (
+    evaluate_long_options,
+    evaluate_neutral_structures,
+    evaluate_vertical_spreads,
+)
 
 st.set_page_config(page_title="ZeroDTE Intelligence", page_icon="📈", layout="wide")
 st.title("ZeroDTE Intelligence")
@@ -215,6 +219,45 @@ def render_chain_panel(raw_chain: pd.DataFrame, source_label: str, current_spot:
         else:
             st.session_state["latest_candidates"] = []
             st.warning(f"WAIT — {setup['reason']}")
+        if regime in {"BULLISH", "BEARISH"}:
+            long_setup = evaluate_long_options(
+                prepared, market_snapshot, current_spot,
+                expected_expiration=pd.Timestamp.now(tz="America/New_York").date().isoformat(),
+                max_risk_per_call=RISK_LIMITS["long_call"],
+                max_risk_per_put=RISK_LIMITS["long_put"],
+                spot_quote_age_seconds=spot_quote_age,
+            )
+            st.markdown("**Long-option debit candidates · separate from credit spreads**")
+            if long_setup["status"] == "CANDIDATES":
+                long_best = long_setup["candidates"][0]
+                st.success(f"{long_setup['candidate_count']} {long_best['strategy'].lower()} candidate(s) passed the premium-risk filter.")
+                st.markdown(f"**{long_best['strategy']}** · Rank {long_best['rank']} · Composite score **{long_best['ranking_score']:.1f}/100**")
+                c1, c2, c3, c4, c5 = st.columns(5)
+                c1.metric("Option", long_best["option_symbol"])
+                c2.metric("Strike / delta", f"{long_best['strike']:,.0f} / {long_best['delta']:+.3f}")
+                c3.metric("Ask debit", "$" + format(long_best["estimated_debit"], ".2f"))
+                c4.metric("Total premium risk", "$" + format(long_best["premium_risk"], ",.0f"))
+                c5.metric("Break-even", f"{long_best['breakeven']:,.2f}")
+                st.caption(
+                    f"SPX {long_best['spx_spot']:,.2f} · expiry {long_best['expiration']} · quote age {long_best['quote_age_seconds']:.1f}s"
+                    if long_best["quote_age_seconds"] is not None
+                    else f"SPX {long_best['spx_spot']:,.2f} · expiry {long_best['expiration']} · quote age unavailable"
+                )
+                st.info(long_best["ranking_reason"])
+                st.warning(long_best["entry_condition"])
+                st.caption("Maximum loss is premium paid. Long-option candidates are not enabled in the credit-based paper journal.")
+                st.download_button(
+                    "Download long-option candidates CSV",
+                    data=pd.DataFrame(long_setup["candidates"]).to_csv(index=False).encode("utf-8"),
+                    file_name="zdi_long_option_candidates.csv",
+                    mime="text/csv",
+                )
+                if len(long_setup["candidates"]) > 1:
+                    with st.expander("Other long-option candidates"):
+                        st.dataframe(pd.DataFrame(long_setup["candidates"][1:]), use_container_width=True, hide_index=True)
+            else:
+                st.warning(f"Long-option evaluation WAIT — {long_setup['reason']}")
+
     st.caption("READY FOR ANALYSIS means only that basic data checks passed. It is not a trade signal or execution approval.")
 
 if use_public:

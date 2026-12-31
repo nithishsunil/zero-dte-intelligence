@@ -89,6 +89,13 @@ Missing quote-age evidence receives no freshness score; stale/missing quotes rem
 
 When the sampled SPX regime is neutral/mixed, the dashboard evaluates defined-risk iron condor and iron butterfly candidates. It requires fresh, valid and liquid quotes on all four legs, uses short-leg bid and wing ask, chooses wings from listed strikes, and calculates credit, break-evens, maximum profit and maximum loss. Neutral structures are blocked in bullish/bearish regimes; directional regimes continue to use vertical credit spreads. All outputs remain research-only and read-only.
 
+
+## Long call and long put debit candidates
+
+In a bullish sampled regime, ZDI ranks outright long calls; in a bearish sampled regime, it ranks outright long puts. The ask is the conservative entry debit. Total premium risk is ask multiplied by contract multiplier and quantity; it is checked against independent $1,000 default caps for calls and puts. Break-even is strike plus debit for calls and strike minus debit for puts. Long-call profit is theoretically unlimited; long-put profit is capped by the strike value if SPX settles at zero. Ranking balances delta fit, ATM proximity, quote freshness, displayed spread quality and risk-budget fit. Scores are heuristics, not probabilities or validated predictive edges.
+
+Long options require exact same-day expiry, fresh/valid/liquid quotes, positive ask and directionally consistent delta. They are displayed separately from credit spreads and are not added to the credit-only manual paper journal. No order is sent; fees, slippage, fills and expiration/exercise mechanics are not modeled.
+
 ## Trade-log performance analytics
 
 Upload a CSV trade log to view descriptive realized outcomes:

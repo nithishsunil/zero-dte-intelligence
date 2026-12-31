@@ -216,7 +216,10 @@ class AlpacaPaperClient:
         self._http.close()
 
     def _request(self, method: str, path: str, **kwargs: Any) -> Any:
-        response = self._http.request(method, path, **kwargs)
+        try:
+            response = self._http.request(method, path, **kwargs)
+        except httpx.HTTPError as exc:
+            raise AlpacaExecutionError(f"Alpaca Paper request failed: {exc}") from exc
         if response.status_code == 404 and path.startswith("/v2/orders:by_client_order_id"):
             return None
         if response.is_error:

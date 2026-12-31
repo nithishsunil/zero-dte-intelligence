@@ -1,0 +1,69 @@
+name: Deploy ZDI Lambda (OIDC smoke test)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: zdi-lambda-deployment
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Configure temporary AWS credentials with GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::355238284200:role/ZDI-Lambda-Deployment
+          aws-region: us-west-2
+          audience: sts.amazonaws.com
+
+      - name: Package Lambda smoke-test handler
+        run: |
+          zip -j zdi-lambda-smoke.zip lambda_function.py
+
+      - name: Upload package to private S3 deployment prefix
+        id: package
+        run: |
+          S3_KEY="zdi/deployments/lambda-smoke/${GITHUB_SHA}-${GITHUB_RUN_ID}.zip"
+          aws s3 cp zdi-lambda-smoke.zip "s3://zdinithish/${S3_KEY}" --sse AES256
+          echo "s3_key=${S3_KEY}" >> "$GITHUB_OUTPUT"
+
+      - name: Update existing Lambda code
+        run: |
+          aws lambda update-function-code \
+            --function-name zdi-market-monitor \
+            --s3-bucket zdinithish \
+            --s3-key "${{ steps.package.outputs.s3_key }}" \
+            --region us-west-2
+
+      - name: Wait for Lambda deployment
+        run: |
+          aws lambda wait function-updated-v2 \
+            --function-name zdi-market-monitor \
+            --region us-west-2
+          aws lambda get-function-configuration \
+            --function-name zdi-market-monitor \
+            --region us-west-2 \
+            --query '{FunctionName:FunctionName,Runtime:Runtime,Architecture:Architectures,LastUpdateStatus:LastUpdateStatus,Handler:Handler,CodeSha256:CodeSha256}' \
+            --output json
+
+      - name: Deployment summary
+        run: |
+          {
+            echo "### ZDI Lambda smoke-test package deployed"
+            echo ""
+            echo "- Function: `zdi-market-monitor`"
+            echo "- Region: `us-west-2`"
+            echo "- Package: `s3://zdinithish/${{ steps.package.outputs.s3_key }}`"
+            echo "- Trading: **disabled**"
+            echo "- Next: invoke the Lambda test event and confirm the S3 health object."
+          } >> "$GITHUB_STEP_SUMMARY"

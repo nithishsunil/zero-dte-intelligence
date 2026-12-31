@@ -166,6 +166,10 @@ def evaluate_vertical_spreads(
         }
 
     candidates: list[dict[str, Any]] = []
+    evaluated_at_et = pd.Timestamp.now(tz="America/New_York")
+    entry_start = evaluated_at_et.normalize() + pd.Timedelta(hours=9, minutes=45)
+    entry_end = evaluated_at_et.normalize() + pd.Timedelta(hours=14, minutes=30)
+    entry_window_open = entry_start <= evaluated_at_et < entry_end
     for _, short in shorts.iterrows():
         if side == "put":
             longs = data.loc[
@@ -255,8 +259,14 @@ def evaluate_vertical_spreads(
                 "ranking_reason": ranking_reason,
                 "defined_risk": True,
                 "legs": 2,
+                "evaluated_at_et": evaluated_at_et.isoformat(),
                 "entry_window_et": "09:45-14:30",
                 "latest_entry_et": "14:30",
+                "entry_window_status": "OPEN" if entry_window_open else "CLOSED",
+                "entry_eligible_now": entry_window_open,
+                "spot_quote_status": (
+                    "FRESH" if spot_quote_age_seconds is not None else "UNKNOWN / NOT VERIFIED"
+                ),
                 "entry_trigger": (
                     f"During 09:45-14:30 ET only: refresh all quotes; confirm SPX remains "
                     f"below the {short['strike']:,.0f} short call, the sampled regime is "

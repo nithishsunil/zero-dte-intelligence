@@ -139,7 +139,8 @@ def render_chain_panel(raw_chain: pd.DataFrame, source_label: str, current_spot:
                 market_snapshot,
                 current_spot,
                 expected_expiration=pd.Timestamp.now(tz="America/New_York").date().isoformat(),
-                max_risk_per_spread=RISK_LIMITS["iron_condor"],
+                max_risk_per_condor=RISK_LIMITS["iron_condor"],
+                max_risk_per_butterfly=RISK_LIMITS["iron_butterfly"],
             )
             st.markdown("**Neutral setup evaluation**")
         else:

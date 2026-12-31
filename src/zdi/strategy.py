@@ -28,6 +28,63 @@ def _management_plan(credit: float, max_profit: float) -> dict[str, Any]:
     }
 
 
+
+def _vertical_candidate_score(
+    *,
+    delta: float,
+    target_delta: float,
+    min_delta: float,
+    max_delta: float,
+    distance_pct: float,
+    credit: float,
+    width: float,
+    max_profit: float,
+    max_loss: float,
+    quote_age_seconds: float | None,
+    spot_quote_age_seconds: float | None,
+    spread_pct: float | None,
+) -> tuple[float, dict[str, float], str]:
+    """Score candidate quality transparently; component scores are heuristics."""
+    delta_span = max(target_delta - min_delta, max_delta - target_delta, 0.01)
+    components = {
+        "delta_fit": max(0.0, 100.0 * (1.0 - abs(abs(delta) - target_delta) / delta_span)),
+        "distance": min(100.0, max(0.0, distance_pct / 0.01 * 100.0)),
+        "credit_efficiency": min(100.0, max(0.0, credit / width / 0.30 * 100.0)),
+        "risk_efficiency": min(100.0, max(0.0, max_profit / max_loss / 0.25 * 100.0)),
+        "quote_freshness": (
+            max(0.0, 100.0 * (1.0 - quote_age_seconds / 120.0))
+            if quote_age_seconds is not None else 0.0
+        ),
+        "spot_freshness": (
+            max(0.0, 100.0 * (1.0 - spot_quote_age_seconds / 120.0))
+            if spot_quote_age_seconds is not None else 0.0
+        ),
+        "liquidity": (
+            max(0.0, 100.0 * (1.0 - spread_pct / 0.10))
+            if spread_pct is not None else 0.0
+        ),
+    }
+    # Weight option quote integrity more than premium while retaining balanced payoff.
+    score = (
+        components["delta_fit"] * 0.22
+        + components["distance"] * 0.16
+        + components["credit_efficiency"] * 0.12
+        + components["risk_efficiency"] * 0.20
+        + components["quote_freshness"] * 0.12
+        + components["spot_freshness"] * 0.08
+        + components["liquidity"] * 0.10
+    )
+    reason = (
+        f"Composite {score:.1f}/100: delta fit {components['delta_fit']:.0f}, "
+        f"distance {components['distance']:.0f}, credit efficiency "
+        f"{components['credit_efficiency']:.0f}, risk efficiency "
+        f"{components['risk_efficiency']:.0f}, option freshness "
+        f"{components['quote_freshness']:.0f}, spot freshness "
+        f"{components['spot_freshness']:.0f}, liquidity {components['liquidity']:.0f}."
+    )
+    return score, components, reason
+
+
 def evaluate_vertical_spreads(
     chain: pd.DataFrame,
     market: dict[str, Any],
@@ -40,6 +97,7 @@ def evaluate_vertical_spreads(
     contracts: int = 1,
     multiplier: int = 100,
     expected_expiration: str | None = None,
+    spot_quote_age_seconds: float | None = None,
 ) -> dict[str, Any]:
     """Return conservative defined-risk credit-spread candidates or WAIT.
 
@@ -133,6 +191,39 @@ def evaluate_vertical_spreads(
                 if side == "put"
                 else float(short["strike"]) + credit
             )
+            short_age = pd.to_numeric(short.get("quote_age_seconds"), errors="coerce")
+            long_age = pd.to_numeric(long.get("quote_age_seconds"), errors="coerce")
+            leg_ages = [float(age) for age in (short_age, long_age) if pd.notna(age)]
+            max_leg_age = max(leg_ages) if len(leg_ages) == 2 else None
+            short_distance = abs(float(short["strike"]) - spot)
+            short_distance_pct = short_distance / spot
+            leg_spreads = [
+                pd.to_numeric(short.get("spread_pct"), errors="coerce"),
+                pd.to_numeric(long.get("spread_pct"), errors="coerce"),
+            ]
+            valid_spreads = [float(value) for value in leg_spreads if pd.notna(value)]
+            worst_spread_pct = max(valid_spreads) if len(valid_spreads) == 2 else None
+            score, score_components, ranking_reason = _vertical_candidate_score(
+                delta=float(short["delta"]),
+                target_delta=target_short_delta,
+                min_delta=min_abs_delta,
+                max_delta=max_abs_delta,
+                distance_pct=short_distance_pct,
+                credit=credit,
+                width=width,
+                max_profit=max_profit,
+                max_loss=max_loss,
+                quote_age_seconds=max_leg_age,
+                spot_quote_age_seconds=spot_quote_age_seconds,
+                spread_pct=worst_spread_pct,
+            )
+            quote_times = pd.to_datetime(
+                [short.get("bid_timestamp"), short.get("ask_timestamp"),
+                 long.get("bid_timestamp"), long.get("ask_timestamp")],
+                errors="coerce", utc=True,
+            )
+            valid_quote_times = [value for value in quote_times if not pd.isna(value)]
+            oldest_quote = min(valid_quote_times).isoformat() if len(valid_quote_times) == 4 else None
             candidates.append({
                 "strategy": strategy,
                 "direction": "BULLISH" if side == "put" else "BEARISH",
@@ -149,12 +240,37 @@ def evaluate_vertical_spreads(
                 **_management_plan(credit, max_profit),
                 "breakeven": breakeven,
                 "contracts": contracts,
+                "profit_to_risk_ratio": max_profit / max_loss,
+                "risk_to_reward": max_loss / max_profit,
                 "risk_reward": max_profit / max_loss,
-                "delta_distance_from_target": abs(float(short["abs_delta"]) - target_short_delta),
+                "spx_spot": float(spot),
+                "short_distance_points": short_distance,
+                "short_distance_pct": short_distance_pct,
+                "quote_age_seconds": max_leg_age,
+                "quote_timestamp_oldest": oldest_quote,
+                "spot_quote_age_seconds": spot_quote_age_seconds,
+                "profit_width_ratio": credit / width,
+                "ranking_score": round(score, 2),
+                "ranking_components": score_components,
+                "ranking_reason": ranking_reason,
                 "defined_risk": True,
                 "legs": 2,
-                "entry_condition": "Only consider after a fresh quote refresh and confirmation that price remains on the expected side of the short strike.",
-                "invalidation": "Reassess if SPX loses the directional EMA structure or the short strike is approached; this is not an automated exit rule.",
+                "entry_window_et": "09:45-14:30",
+                "latest_entry_et": "14:30",
+                "entry_trigger": (
+                    f"During 09:45-14:30 ET only: refresh all quotes; confirm SPX remains "
+                    f"below the {short['strike']:,.0f} short call, the sampled regime is "
+                    "still BEARISH, and EMA9 remains below EMA20. Recheck the complete "
+                    "spread credit and risk before any manual paper entry."
+                    if side == "call" else
+                    f"During 09:45-14:30 ET only: refresh all quotes; confirm SPX remains "
+                    f"above the {short['strike']:,.0f} short put, the sampled regime is "
+                    "still BULLISH, and EMA9 remains above EMA20. Recheck the complete "
+                    "spread credit and risk before any manual paper entry."
+                ),
+                "entry_condition": "Research-only trigger; no entry is automatic. Skip if any leg or the SPX quote is stale, the regime changes, or the spread no longer meets the risk cap.",
+                "invalidation": "Reassess if the sampled directional regime/EMA structure reverses or SPX approaches the short strike; not an automated stop or exit.",
+
             })
 
     if not candidates:
@@ -164,17 +280,20 @@ def evaluate_vertical_spreads(
         return {"status": "WAIT", "reason": reason, "candidates": []}
 
     candidates.sort(key=lambda item: (
-        item["delta_distance_from_target"],
-        -item["risk_reward"],
+        -item["ranking_score"],
         item["max_loss"],
+        -item["max_profit"],
     ))
     for index, item in enumerate(candidates, start=1):
         item["rank"] = index
-        item.pop("delta_distance_from_target", None)
+        item["ranking_reason"] = (
+            f"Rank {index} of {len(candidates)} by transparent composite score. "
+            + item["ranking_reason"]
+        )
     return {
         "status": "CANDIDATES",
         "regime": regime,
-        "reason": "Defined-risk vertical candidates passed quote, liquidity, direction and payoff checks. Estimates use displayed bid/ask and exclude fees, slippage and fill uncertainty.",
+        "reason": "Candidates passed defined-risk, direction, quote and liquidity gates. Ranking balances delta fit, distance from spot, credit efficiency, max-profit/max-loss efficiency, option/spot quote freshness and displayed spread quality. Scores are heuristics, not probabilities or trade signals. Estimates exclude fees, slippage and fill uncertainty.",
         "candidate_count": len(candidates),
         "candidates": candidates[:5],
         "guardrails": [

@@ -269,6 +269,18 @@ def _validate_account(account: dict[str, Any], required_level: int) -> None:
         )
 
 
+def verify_paper_account(client: AlpacaPaperClient) -> dict[str, Any]:
+    """Verify paper credentials/account state without exposing account identifiers."""
+    account = client.get_account()
+    _validate_account(account, 2)
+    return {
+        "status": account.get("status"),
+        "trading_blocked": bool(account.get("trading_blocked", False)),
+        "account_blocked": bool(account.get("account_blocked", False)),
+        "options_trading_level": int(account.get("options_trading_level", 0)),
+        "options_buying_power": float(account.get("options_buying_power", 0)),
+    }
+
 def _is_spx_position(position: dict[str, Any]) -> bool:
     return _is_spx_option(str(position.get("symbol", "")))
 
@@ -300,6 +312,7 @@ def execute_qualifying_candidates(
     max_orders_per_day: int = 1,
     max_contracts: int = 1,
     now_et: datetime | None = None,
+    account_snapshot: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Automatically submit only the top eligible candidate(s) to Alpaca Paper."""
     now = now_et or datetime.now(NEW_YORK)
@@ -338,7 +351,7 @@ def execute_qualifying_candidates(
             "orders": [],
         }
 
-    account = client.get_account()
+    account = account_snapshot or client.get_account()
     _validate_account(account, 2)
     account_level = int(account.get("options_trading_level", 0))
     options_buying_power = float(account.get("options_buying_power", 0))

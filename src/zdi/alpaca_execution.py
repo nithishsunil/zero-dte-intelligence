@@ -36,6 +36,13 @@ def _expiry_from_symbol(symbol: str) -> date:
     return datetime.strptime(match.group(1), "%y%m%d").date()
 
 
+def _option_type_from_symbol(symbol: str) -> str:
+    match = SPXW_SYMBOL.fullmatch(symbol)
+    if not match:
+        raise AlpacaExecutionError(f"Invalid SPXW option symbol: {symbol}")
+    return "call" if "C" in symbol[-9:-8] else "put"
+
+
 def _order_identity(strategy: str, expiry: str, legs: list[dict[str, str]]) -> str:
     signature = "|".join(
         [strategy, expiry]
@@ -65,6 +72,9 @@ def build_order_payload(
 
     if is_long:
         symbol = str(candidate.get("option_symbol", ""))
+        expected_type = "call" if strategy_key == "long_call" else "put"
+        if _option_type_from_symbol(symbol) != expected_type:
+            raise AlpacaExecutionError(f"{strategy_key} candidate has the wrong option type.")
         raw_legs = [{"symbol": symbol, "side": "buy", "position_intent": "buy_to_open"}]
         limit_price = round(float(candidate.get("ask", candidate.get("estimated_debit", 0))), 2)
         if limit_price <= 0:
@@ -83,6 +93,11 @@ def build_order_payload(
             long_symbol = str(candidate.get("long_symbol", ""))
             if not short_symbol or not long_symbol:
                 raise AlpacaExecutionError("Vertical spread is missing a protective or short leg.")
+            if _option_type_from_symbol(long_symbol) != _option_type_from_symbol(short_symbol):
+                raise AlpacaExecutionError("Vertical spread legs must use the same option type.")
+            expected_type = "put" if strategy_key == "bull_put_credit_spread" else "call"
+            if _option_type_from_symbol(short_symbol) != expected_type:
+                raise AlpacaExecutionError("Vertical spread option type does not match its strategy.")
             raw_legs = [
                 {"symbol": long_symbol, "side": "buy", "position_intent": "buy_to_open"},
                 {"symbol": short_symbol, "side": "sell", "position_intent": "sell_to_open"},
@@ -113,11 +128,14 @@ def build_order_payload(
                 raise AlpacaExecutionError("Iron condor/butterfly must have two long and two short legs.")
             if {str(d.get("option_type", "")).lower() for d in details} != {"call", "put"}:
                 raise AlpacaExecutionError("Neutral strategy must include both call and put legs.")
-            if strategy_key == "iron_butterfly":
-                short_put = next(d for d in details if str(d.get("option_type")).lower() == "put" and str(d.get("action")).upper() == "SELL")
-                short_call = next(d for d in details if str(d.get("option_type")).lower() == "call" and str(d.get("action")).upper() == "SELL")
-                if float(short_put["strike"]) != float(short_call["strike"]):
-                    raise AlpacaExecutionError("Short iron butterfly requires the put and call shorts at one center strike.")
+            short_put = next(d for d in details if str(d.get("option_type")).lower() == "put" and str(d.get("action")).upper() == "SELL")
+            long_put = next(d for d in details if str(d.get("option_type")).lower() == "put" and str(d.get("action")).upper() == "BUY")
+            short_call = next(d for d in details if str(d.get("option_type")).lower() == "call" and str(d.get("action")).upper() == "SELL")
+            long_call = next(d for d in details if str(d.get("option_type")).lower() == "call" and str(d.get("action")).upper() == "BUY")
+            if float(long_put["strike"]) >= float(short_put["strike"]) or float(long_call["strike"]) <= float(short_call["strike"]):
+                raise AlpacaExecutionError("Neutral strategy protective wings must be outside the short strikes.")
+            if strategy_key == "iron_butterfly" and float(short_put["strike"]) != float(short_call["strike"]):
+                raise AlpacaExecutionError("Short iron butterfly requires the put and call shorts at one center strike.")
         else:
             raise AlpacaExecutionError(f"Unsupported strategy for automated execution: {strategy_key}")
 
@@ -283,7 +301,9 @@ def execute_qualifying_candidates(
             if score < min_score:
                 continue
             age = candidate.get("quote_age_seconds")
-            if age is None or float(age) > 120:
+            if age is None or float(age) < 0 or float(age) > 120:
+                continue
+            if candidate.get("entry_eligible_now") is False:
                 continue
             if candidate.get("risk_cap_passed") is False:
                 continue

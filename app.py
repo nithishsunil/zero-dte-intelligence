@@ -428,7 +428,7 @@ def render_paper_journal() -> None:
         entry_contracts = e2.number_input("Contracts filled", min_value=1, max_value=max_paper_contracts, value=1, step=1, key=f"paper_contracts_{candidate_index}")
         e2.caption(f"Quantity capped by ${MAX_RISK_PER_SPREAD:,.0f} estimated risk per position.")
         entry_fees = e3.number_input("Entry fees ($)", min_value=0.0, value=0.0, step=0.10, key=f"paper_entry_fees_{candidate_index}")
-        paper_account_confirmed = st.checkbox("I confirm the broker account is PAPER/SIMULATION, not live.")
+        paper_account_confirmed = st.checkbox("I confirm the broker account is PAPER/SIMULATION, not live.", key=f"paper_account_confirmed_{candidate_index}")
         entry_confirmed = st.checkbox("I verified every leg, same-day expiry, quantity and actual fill in the paper simulator.", key=f"paper_entry_confirmed_{candidate_index}")
         if st.button("Record paper entry", type="primary", disabled=entry_credit <= 0 or not entry_confirmed or not paper_account_confirmed):
             try:
@@ -472,7 +472,7 @@ def render_paper_journal() -> None:
                 value=float(selected_trade.get("fees") or 0.0), step=0.10,
                 key=f"paper_total_fees_{selected_id}",
             )
-            exit_confirmed = st.checkbox("I verified every leg is fully closed in my paper simulator.")
+            exit_confirmed = st.checkbox("I verified every leg is fully closed in my paper simulator.", key=f"paper_exit_confirmed_{selected_id}")
             if st.button("Record paper exit", disabled=not exit_confirmed):
                 try:
                     idx = next(i for i, trade in enumerate(trades) if trade["trade_id"] == selected_id)

@@ -110,10 +110,20 @@ def render_chain_panel(raw_chain: pd.DataFrame, source_label: str, current_spot:
         st.markdown("**Adaptive setup evaluation**")
         regime = str(market_snapshot.get("regime", "")).upper()
         if regime in {"NEUTRAL", "NEUTRAL / MIXED"}:
-            setup = evaluate_neutral_structures(prepared, market_snapshot, current_spot)
+            setup = evaluate_neutral_structures(
+                prepared,
+                market_snapshot,
+                current_spot,
+                expected_expiration=pd.Timestamp.now(tz="America/New_York").date().isoformat(),
+            )
             st.markdown("**Neutral setup evaluation**")
         else:
-            setup = evaluate_vertical_spreads(prepared, market_snapshot, current_spot)
+            setup = evaluate_vertical_spreads(
+                prepared,
+                market_snapshot,
+                current_spot,
+                expected_expiration=pd.Timestamp.now(tz="America/New_York").date().isoformat(),
+            )
         if setup["status"] == "CANDIDATES":
             st.success(f"{setup['candidate_count']} defined-risk candidate(s) passed the current filters.")
             st.dataframe(pd.DataFrame(setup["candidates"]), use_container_width=True, hide_index=True)

@@ -453,9 +453,14 @@ def render_paper_journal() -> None:
                     for t in open_trades if t["trade_id"] == trade_id
                 ),
             )
+            selected_trade = next(trade for trade in open_trades if trade["trade_id"] == selected_id)
             x1, x2 = st.columns(2)
             exit_debit = x1.number_input("Actual exit debit (points)", min_value=0.0, value=0.0, step=0.05, format="%.2f")
-            total_fees = x2.number_input("Total entry + exit fees ($)", min_value=0.0, value=0.0, step=0.10, key="paper_total_fees")
+            total_fees = x2.number_input(
+                "Total entry + exit fees ($)", min_value=0.0,
+                value=float(selected_trade.get("fees") or 0.0), step=0.10,
+                key=f"paper_total_fees_{selected_id}",
+            )
             if st.button("Record paper exit"):
                 try:
                     idx = next(i for i, trade in enumerate(trades) if trade["trade_id"] == selected_id)

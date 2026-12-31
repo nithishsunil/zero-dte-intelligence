@@ -14,6 +14,7 @@ from zdi.alpaca_execution import (
     AlpacaExecutionError,
     AlpacaPaperClient,
     execute_qualifying_candidates,
+    verify_paper_account,
 )
 from zdi.analytics import (
     analyze_intraday_market,
@@ -199,13 +200,16 @@ def main() -> int:
         else:
             alpaca = AlpacaPaperClient(alpaca_key, alpaca_secret)
             try:
+                account_summary = verify_paper_account(alpaca)
                 execution_result = execute_qualifying_candidates(
                     results, alpaca, expiry, limits, spot_quote_age_seconds=spot_age,
                     min_score=float(os.getenv("ZDI_MIN_AUTO_ORDER_SCORE", "70")),
                     max_orders_per_scan=int(os.getenv("ZDI_MAX_ORDERS_PER_SCAN", "1")),
                     max_orders_per_day=int(os.getenv("ZDI_MAX_ORDERS_PER_DAY", "1")),
                     max_contracts=int(os.getenv("ZDI_MAX_CONTRACTS_PER_ORDER", "1")),
+                    account_snapshot=account_summary,
                 )
+                execution_result["account_verification"] = account_summary
             except (AlpacaExecutionError, ValueError, TypeError) as exc:
                 execution_result = {"status": "BLOCKED", "reason": str(exc), "orders": []}
             finally:

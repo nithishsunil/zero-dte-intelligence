@@ -6,15 +6,39 @@ import pandas as pd
 
 
 def summarize_trades(trades: pd.DataFrame) -> dict[str, float | int | None]:
-    pnl = pd.to_numeric(trades["pnl"], errors="coerce").dropna()
+    """Summarize realized outcomes and reported-risk efficiency.
+
+    Drawdown follows realized close order. Return on reported risk is a
+    descriptive ratio, not a substitute for portfolio-level risk measurement.
+    """
+    data = trades.copy()
+    data["pnl"] = pd.to_numeric(data["pnl"], errors="coerce")
+    data = data.dropna(subset=["pnl"])
+    pnl = data["pnl"]
     wins = pnl[pnl > 0]
     losses = pnl[pnl < 0]
     gross_profit = float(wins.sum())
     gross_loss = float(abs(losses.sum()))
-    if gross_loss:
-        profit_factor = gross_profit / gross_loss
-    else:
-        profit_factor = float("inf") if gross_profit else None
+    profit_factor = (
+        gross_profit / gross_loss
+        if gross_loss
+        else (float("inf") if gross_profit else None)
+    )
+    risk_total: float | None = None
+    return_on_risk: float | None = None
+    if "risk" in data.columns:
+        risk = pd.to_numeric(data["risk"], errors="coerce")
+        risk_total = float(risk.where(risk.gt(0)).sum())
+        if risk_total > 0:
+            return_on_risk = float(pnl.sum() / risk_total)
+    drawdown: float | None = None
+    date_column = next((column for column in ("closeDate", "openDate") if column in data.columns), None)
+    if date_column is not None and not data.empty:
+        timestamps = pd.to_datetime(data[date_column], errors="coerce", utc=True)
+        ordered = data.assign(_time=timestamps).dropna(subset=["_time"]).sort_values("_time")
+        if not ordered.empty:
+            curve = ordered["pnl"].cumsum()
+            drawdown = float((curve.cummax().clip(lower=0) - curve).max())
     return {
         "trade_count": int(pnl.size),
         "net_pnl": float(pnl.sum()),
@@ -22,6 +46,11 @@ def summarize_trades(trades: pd.DataFrame) -> dict[str, float | int | None]:
         "profit_factor": float(profit_factor) if profit_factor is not None else None,
         "gross_profit": gross_profit,
         "gross_loss": gross_loss,
+        "total_reported_risk": risk_total,
+        "return_on_reported_risk": return_on_risk,
+        "max_realized_drawdown": drawdown,
+        "average_win": float(wins.mean()) if not wins.empty else None,
+        "average_loss": float(losses.mean()) if not losses.empty else None,
     }
 
 
@@ -57,7 +86,14 @@ def trade_type_breakdown(trades: pd.DataFrame) -> pd.DataFrame:
             "profit_factor": profit_factor,
         }
         if "risk" in group.columns:
-            row["average_risk"] = float(pd.to_numeric(group["risk"], errors="coerce").mean())
+            risk = pd.to_numeric(group["risk"], errors="coerce")
+            valid_risk = risk.where(risk.gt(0))
+            total_risk = float(valid_risk.sum())
+            row["average_reported_risk"] = float(valid_risk.mean()) if valid_risk.notna().any() else None
+            row["total_reported_risk"] = total_risk
+            row["return_on_reported_risk"] = (
+                float(pnl.sum() / total_risk) if total_risk > 0 else None
+            )
         rows.append(row)
     return pd.DataFrame(rows).sort_values("net_pnl", ascending=False).reset_index(drop=True)
 

@@ -382,6 +382,47 @@ def evaluate_neutral_structures(
             return
         if max_risk_per_spread is not None and max_loss > max_risk_per_spread:
             return
+
+        # Explicit execution-side leg marks make the four-leg estimate auditable.
+        # Short options are conservatively sold at bid; protective wings are
+        # conservatively bought at ask. These are estimates, not combo fills.
+        leg_rows = (
+            ("BUY", "put", lp, "ask"),
+            ("SELL", "put", sp, "bid"),
+            ("SELL", "call", sc, "bid"),
+            ("BUY", "call", lc, "ask"),
+        )
+        leg_details = [
+            {
+                "action": action,
+                "option_type": option_type,
+                "symbol": str(row.get("symbol", "")),
+                "strike": float(row["strike"]),
+                "quantity": contracts,
+                "quote_side": quote_side,
+                "estimated_price": float(row[quote_side]),
+                "bid": float(row["bid"]),
+                "ask": float(row["ask"]),
+                "bid_timestamp": row.get("bid_timestamp"),
+                "ask_timestamp": row.get("ask_timestamp"),
+            }
+            for action, option_type, row, quote_side in leg_rows
+        ]
+        quote_ages = pd.to_numeric(
+            pd.Series([row.get("quote_age_seconds") for _, _, row, _ in leg_rows]),
+            errors="coerce",
+        ).dropna()
+        quote_times = pd.to_datetime(
+            [
+                value
+                for _, _, row, _ in leg_rows
+                for value in (row.get("bid_timestamp"), row.get("ask_timestamp"))
+            ],
+            errors="coerce",
+            utc=True,
+        )
+        valid_quote_times = [value for value in quote_times if not pd.isna(value)]
+        oldest_quote = min(valid_quote_times).isoformat() if len(valid_quote_times) == 8 else None
         candidates.append({
             "strategy": name, "direction": "NEUTRAL",
             "expiration": str(sp.get("expiration", "")),
@@ -394,14 +435,27 @@ def evaluate_neutral_structures(
             "short_call_strike": float(sc["strike"]),
             "long_call_strike": float(lc["strike"]),
             "put_width_points": put_width, "call_width_points": call_width,
-            "estimated_credit": credit, "max_profit": max_profit,
+            "estimated_credit": credit,
+            "net_credit_per_share": credit,
+            "estimated_net_credit_dollars": max_profit,
+            "max_profit": max_profit,
+            "max_profit_per_contract": credit * multiplier,
             "max_loss": max_loss,
+            "max_loss_per_contract": (max(put_width, call_width) - credit) * multiplier,
             **_management_plan(credit, max_profit),
             "lower_breakeven": float(sp["strike"] - credit),
             "upper_breakeven": float(sc["strike"] + credit),
-            "contracts": contracts, "risk_reward": max_profit / max_loss,
+            "contracts": contracts,
+            "profit_to_risk_ratio": max_profit / max_loss,
+            "risk_to_reward": max_loss / max_profit,
+            "risk_reward": max_profit / max_loss,
+            "max_risk_per_spread": max_risk_per_spread,
+            "risk_cap_passed": max_risk_per_spread is None or max_loss <= max_risk_per_spread,
+            "quote_age_seconds": float(quote_ages.max()) if len(quote_ages) == 4 else None,
+            "quote_timestamp_oldest": oldest_quote,
+            "legs_detail": leg_details,
             "defined_risk": True, "legs": 4,
-            "entry_condition": "Only consider while the sampled regime remains neutral and all four quotes remain fresh; avoid entering into a directional breakout.",
+            "entry_condition": "Only consider while the sampled regime remains neutral and all four quotes remain fresh; verify the complete combo quote and all four legs before any manual paper entry.",
             "invalidation": "Reassess on a confirmed directional regime shift or approach to either short strike; this is not an automated exit rule.",
         })
 

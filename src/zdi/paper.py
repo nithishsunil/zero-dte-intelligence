@@ -126,3 +126,55 @@ def close_paper_trade(
         ),
     })
     return closed
+
+
+
+def summarize_paper_trades(trades: list[dict[str, Any]]):
+    """Summarize closed paper outcomes by entry regime and strategy."""
+    import pandas as pd
+
+    frame = pd.DataFrame(trades)
+    required = {"status", "realized_pnl", "entry_regime", "strategy"}
+    if frame.empty or not required.issubset(frame.columns):
+        return pd.DataFrame(columns=[
+            "entry_regime", "strategy", "trades", "net_pnl",
+            "win_rate", "profit_factor", "average_pnl",
+        ])
+    closed = frame.loc[frame["status"].astype(str).str.upper().eq("CLOSED")].copy()
+    if closed.empty:
+        return pd.DataFrame(columns=[
+            "entry_regime", "strategy", "trades", "net_pnl",
+            "win_rate", "profit_factor", "average_pnl",
+        ])
+    closed["realized_pnl"] = pd.to_numeric(closed["realized_pnl"], errors="coerce")
+    closed = closed.dropna(subset=["realized_pnl"])
+    if closed.empty:
+        return pd.DataFrame(columns=[
+            "entry_regime", "strategy", "trades", "net_pnl",
+            "win_rate", "profit_factor", "average_pnl",
+        ])
+    closed["entry_regime"] = closed["entry_regime"].fillna("UNKNOWN")
+    closed["strategy"] = closed["strategy"].fillna("UNKNOWN")
+    rows = []
+    for (regime, strategy), group in closed.groupby(
+        ["entry_regime", "strategy"], dropna=False
+    ):
+        pnl = group["realized_pnl"]
+        gross_profit = float(pnl[pnl > 0].sum())
+        gross_loss = float(-pnl[pnl < 0].sum())
+        profit_factor = (
+            gross_profit / gross_loss if gross_loss > 0
+            else (float("inf") if gross_profit > 0 else None)
+        )
+        rows.append({
+            "entry_regime": regime,
+            "strategy": strategy,
+            "trades": int(len(group)),
+            "net_pnl": float(pnl.sum()),
+            "win_rate": float((pnl > 0).mean()),
+            "profit_factor": profit_factor,
+            "average_pnl": float(pnl.mean()),
+        })
+    return pd.DataFrame(rows).sort_values(
+        ["entry_regime", "strategy"]
+    ).reset_index(drop=True)

@@ -455,7 +455,7 @@ def render_paper_journal() -> None:
             selected_id = st.selectbox(
                 "Open paper trade", options=trade_ids,
                 format_func=lambda trade_id: next(
-                    str(t.get("strategy")) + " · " + str(t.get("entry_time")) + " · " + trade_id
+                    str(t.get("strategy")) + " · " + str(t.get("entry_time_et", t.get("entry_time"))) + " ET · " + trade_id
                     for t in open_trades if t["trade_id"] == trade_id
                 ),
             )

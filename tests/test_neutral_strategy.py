@@ -61,3 +61,51 @@ def test_neutral_structures_reject_stale_quotes():
     chain["quote_fresh"] = False
     result = evaluate_neutral_structures(chain, {"regime": "NEUTRAL"}, 7000)
     assert result["status"] == "WAIT"
+
+def test_iron_butterfly_exposes_four_auditable_legs_and_conservative_payoff():
+    result = evaluate_neutral_structures(
+        _neutral_chain(), {"regime": "NEUTRAL"}, 7000
+    )
+    butterflies = [
+        item for item in result["candidates"]
+        if item["strategy"] == "IRON BUTTERFLY"
+        and item["put_width_points"] == 10
+        and item["call_width_points"] == 10
+    ]
+    assert butterflies
+    item = butterflies[0]
+
+    # Sell the 7000 put/call at bid; buy the 6990/7010 wings at ask.
+    assert item["estimated_credit"] == 3.0
+    assert item["estimated_net_credit_dollars"] == 300.0
+    assert item["max_profit"] == 300.0
+    assert item["max_loss"] == 700.0
+    assert item["lower_breakeven"] == 6997.0
+    assert item["upper_breakeven"] == 7003.0
+    assert item["legs"] == 4
+    assert [
+        (leg["action"], leg["option_type"], leg["strike"], leg["quote_side"])
+        for leg in item["legs_detail"]
+    ] == [
+        ("BUY", "put", 6990.0, "ask"),
+        ("SELL", "put", 7000.0, "bid"),
+        ("SELL", "call", 7000.0, "bid"),
+        ("BUY", "call", 7010.0, "ask"),
+    ]
+    assert item["risk_cap_passed"] is True
+
+
+def test_iron_butterfly_uses_wider_wing_for_worst_case_risk():
+    result = evaluate_neutral_structures(
+        _neutral_chain(), {"regime": "NEUTRAL"}, 7000
+    )
+    item = next(
+        candidate for candidate in result["candidates"]
+        if candidate["strategy"] == "IRON BUTTERFLY"
+        and candidate["put_width_points"] == 10
+        and candidate["call_width_points"] == 20
+    )
+    assert item["estimated_credit"] == 6.0
+    assert item["max_loss"] == 1400.0
+    assert item["max_loss_per_contract"] == 1400.0
+

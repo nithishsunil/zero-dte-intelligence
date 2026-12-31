@@ -90,6 +90,7 @@ def trade_type_breakdown(trades: pd.DataFrame) -> pd.DataFrame:
             valid_risk = risk.where(risk.gt(0))
             total_risk = float(valid_risk.sum())
             row["average_reported_risk"] = float(valid_risk.mean()) if valid_risk.notna().any() else None
+            row["average_risk"] = row["average_reported_risk"]  # Backward-compatible field name.
             row["total_reported_risk"] = total_risk
             row["return_on_reported_risk"] = (
                 float(pnl.sum() / total_risk) if total_risk > 0 else None

@@ -188,7 +188,7 @@ def test_blocks_stale_spot_and_outside_entry_window_without_api_calls():
         now_et=datetime(2026, 12, 31, 15, 0, tzinfo=ET),
     )
     assert stale["status"] == "BLOCKED"
-    assert outside["status"] == "BLOCKED"
+    assert outside["status"] == "OUTSIDE_ENTRY_WINDOW"
     assert client.submitted == []
 
 
@@ -200,7 +200,7 @@ def test_blocks_when_spx_position_or_daily_order_limit_exists():
         spot_quote_age_seconds=1,
         now_et=datetime(2026, 12, 31, 10, 0, tzinfo=ET),
     )
-    assert result["status"] == "BLOCKED"
+    assert result["status"] == "POSITION_EXISTS"
     assert position_client.submitted == []
 
     daily_client = FakeAlpaca(day_orders=[{"client_order_id": "zdi-20261231-existing"}])

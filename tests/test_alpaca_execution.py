@@ -1,0 +1,221 @@
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from zdi.alpaca_execution import (
+    AlpacaExecutionError,
+    PAPER_API_URL,
+    build_order_payload,
+    execute_qualifying_candidates,
+)
+
+ET = ZoneInfo("America/New_York")
+EXPIRY = "2026-12-31"
+
+
+class FakeAlpaca:
+    def __init__(self, *, level=3, positions=None, open_orders=None, day_orders=None, existing=None):
+        self.account = {
+            "status": "ACTIVE",
+            "trading_blocked": False,
+            "account_blocked": False,
+            "trade_suspended_by_user": False,
+            "options_trading_level": level,
+            "options_buying_power": "100000",
+        }
+        self.positions = positions or []
+        self.open_orders = open_orders or []
+        self.day_orders = day_orders or []
+        self.existing = existing
+        self.submitted = []
+        self.contract_calls = []
+
+    def get_account(self):
+        return self.account
+
+    def get_positions(self):
+        return self.positions
+
+    def get_orders(self, *, status, after=None):
+        return self.open_orders if status == "open" else self.day_orders
+
+    def get_contract(self, symbol):
+        self.contract_calls.append(symbol)
+        return {"symbol": symbol, "status": "active"}
+
+    def get_order_by_client_id(self, client_order_id):
+        return self.existing
+
+    def submit_order(self, payload):
+        self.submitted.append(payload)
+        return {
+            "id": "paper-order-123",
+            "status": "accepted",
+            "client_order_id": payload["client_order_id"],
+            "qty": payload["qty"],
+            "limit_price": payload["limit_price"],
+        }
+
+
+def vertical_candidate(score=88):
+    return {
+        "strategy": "BULL PUT CREDIT SPREAD",
+        "expiration": EXPIRY,
+        "short_symbol": "SPXW261231P07000000",
+        "long_symbol": "SPXW261231P06995000",
+        "short_strike": 7000,
+        "long_strike": 6995,
+        "estimated_credit": 1.25,
+        "max_loss": 375,
+        "contracts": 1,
+        "ranking_score": score,
+        "quote_age_seconds": 3.0,
+        "risk_cap_passed": True,
+    }
+
+
+def test_credit_vertical_is_one_negative_credit_mleg_order():
+    payload, max_loss = build_order_payload(
+        "bull_put_credit_spread", vertical_candidate(), EXPIRY
+    )
+    assert payload["order_class"] == "mleg"
+    assert payload["limit_price"] == "-1.25"
+    assert len(payload["legs"]) == 2
+    assert {leg["position_intent"] for leg in payload["legs"]} == {
+        "buy_to_open", "sell_to_open"
+    }
+    assert max_loss == 375
+
+
+def test_long_call_is_a_single_leg_positive_debit_limit_order():
+    candidate = {
+        "option_symbol": "SPXW261231C07000000",
+        "ask": 2.35,
+        "max_loss": 235,
+        "contracts": 1,
+    }
+    payload, max_loss = build_order_payload("long_call", candidate, EXPIRY)
+    assert payload["symbol"] == "SPXW261231C07000000"
+    assert payload["side"] == "buy"
+    assert payload["limit_price"] == "2.35"
+    assert "order_class" not in payload
+    assert max_loss == 235
+
+
+def test_rejects_monthly_spx_and_non_same_day_contracts():
+    candidate = vertical_candidate()
+    candidate["short_symbol"] = "SPX261231P07000000"
+    with pytest.raises(AlpacaExecutionError, match="SPXW"):
+        build_order_payload("bull_put_credit_spread", candidate, EXPIRY)
+
+    candidate = vertical_candidate()
+    candidate["long_symbol"] = "SPXW270101P06995000"
+    with pytest.raises(AlpacaExecutionError, match="same-day"):
+        build_order_payload("bull_put_credit_spread", candidate, EXPIRY)
+
+
+def test_iron_butterfly_requires_shared_center_strike_and_four_legs():
+    candidate = {
+        "estimated_credit": 4.2,
+        "max_loss": 80,
+        "contracts": 1,
+        "legs_detail": [
+            {"action": "BUY", "option_type": "put", "symbol": "SPXW261231P07240000", "strike": 7240},
+            {"action": "SELL", "option_type": "put", "symbol": "SPXW261231P07245000", "strike": 7245},
+            {"action": "SELL", "option_type": "call", "symbol": "SPXW261231C07245000", "strike": 7245},
+            {"action": "BUY", "option_type": "call", "symbol": "SPXW261231C07250000", "strike": 7250},
+        ],
+    }
+    payload, _ = build_order_payload("iron_butterfly", candidate, EXPIRY)
+    assert payload["limit_price"] == "-4.20"
+    assert len(payload["legs"]) == 4
+
+    candidate["legs_detail"][2]["strike"] = 7250
+    with pytest.raises(AlpacaExecutionError, match="center strike"):
+        build_order_payload("iron_butterfly", candidate, EXPIRY)
+
+
+def test_auto_execution_submits_only_best_candidate_to_paper():
+    client = FakeAlpaca()
+    results = {
+        "bull_put_credit_spread": {
+            "status": "CANDIDATES",
+            "candidates": [vertical_candidate(88), vertical_candidate(79)],
+        }
+    }
+    result = execute_qualifying_candidates(
+        results,
+        client,
+        EXPIRY,
+        {"credit_spread": 500},
+        spot_quote_age_seconds=2,
+        now_et=datetime(2026, 12, 31, 10, 0, tzinfo=ET),
+    )
+    assert result["status"] == "PAPER_ORDERS_SUBMITTED"
+    assert len(client.submitted) == 1
+    assert client.submitted[0]["limit_price"] == "-1.25"
+    assert PAPER_API_URL == "https://paper-api.alpaca.markets"
+
+
+def test_blocks_stale_spot_and_outside_entry_window_without_api_calls():
+    client = FakeAlpaca()
+    results = {"bull_put_credit_spread": {"status": "CANDIDATES", "candidates": [vertical_candidate()]}}
+    stale = execute_qualifying_candidates(
+        results, client, EXPIRY, {"credit_spread": 500},
+        spot_quote_age_seconds=None,
+        now_et=datetime(2026, 12, 31, 10, 0, tzinfo=ET),
+    )
+    outside = execute_qualifying_candidates(
+        results, client, EXPIRY, {"credit_spread": 500},
+        spot_quote_age_seconds=1,
+        now_et=datetime(2026, 12, 31, 15, 0, tzinfo=ET),
+    )
+    assert stale["status"] == "BLOCKED"
+    assert outside["status"] == "BLOCKED"
+    assert client.submitted == []
+
+
+def test_blocks_when_spx_position_or_daily_order_limit_exists():
+    results = {"bull_put_credit_spread": {"status": "CANDIDATES", "candidates": [vertical_candidate()]}}
+    position_client = FakeAlpaca(positions=[{"symbol": "SPXW261231P07000000"}])
+    result = execute_qualifying_candidates(
+        results, position_client, EXPIRY, {"credit_spread": 500},
+        spot_quote_age_seconds=1,
+        now_et=datetime(2026, 12, 31, 10, 0, tzinfo=ET),
+    )
+    assert result["status"] == "BLOCKED"
+    assert position_client.submitted == []
+
+    daily_client = FakeAlpaca(day_orders=[{"client_order_id": "zdi-20261231-existing"}])
+    result = execute_qualifying_candidates(
+        results, daily_client, EXPIRY, {"credit_spread": 500},
+        spot_quote_age_seconds=1,
+        now_et=datetime(2026, 12, 31, 10, 0, tzinfo=ET),
+    )
+    assert result["status"] == "BLOCKED"
+    assert daily_client.submitted == []
+
+
+def test_account_level_three_required_for_spreads():
+    client = FakeAlpaca(level=2)
+    results = {"bull_put_credit_spread": {"status": "CANDIDATES", "candidates": [vertical_candidate()]}}
+    result = execute_qualifying_candidates(
+        results, client, EXPIRY, {"credit_spread": 500},
+        spot_quote_age_seconds=1,
+        now_et=datetime(2026, 12, 31, 10, 0, tzinfo=ET),
+    )
+    assert result["status"] == "NO_ORDER_SUBMITTED"
+    assert client.submitted == []
+
+
+def test_minimum_ranking_score_is_required():
+    client = FakeAlpaca()
+    results = {"bull_put_credit_spread": {"status": "CANDIDATES", "candidates": [vertical_candidate(69.9)]}}
+    result = execute_qualifying_candidates(
+        results, client, EXPIRY, {"credit_spread": 500},
+        spot_quote_age_seconds=1,
+        now_et=datetime(2026, 12, 31, 10, 0, tzinfo=ET),
+    )
+    assert result["status"] == "NO_QUALIFYING_CANDIDATE"
+    assert client.submitted == []

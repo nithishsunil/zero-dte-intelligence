@@ -80,3 +80,34 @@ def test_paper_trade_rejects_invalid_fills_and_quantities():
     closed = close_paper_trade(trade, exit_debit=0.5)
     with pytest.raises(ValueError, match="OPEN"):
         close_paper_trade(closed, exit_debit=0.25)
+
+
+
+def test_paper_summary_segments_closed_results_by_regime_and_strategy():
+    from zdi.paper import summarize_paper_trades
+
+    trades = [
+        {"status": "CLOSED", "realized_pnl": 50, "entry_regime": "BULLISH", "strategy": "BULL PUT"},
+        {"status": "CLOSED", "realized_pnl": 30, "entry_regime": "BULLISH", "strategy": "BULL PUT"},
+        {"status": "CLOSED", "realized_pnl": -20, "entry_regime": "BULLISH", "strategy": "BULL PUT"},
+        {"status": "OPEN", "realized_pnl": None, "entry_regime": "BULLISH", "strategy": "BULL PUT"},
+        {"status": "CLOSED", "realized_pnl": 10, "entry_regime": "NEUTRAL", "strategy": "IRON CONDOR"},
+    ]
+    result = summarize_paper_trades(trades)
+    bullish = result.loc[result["entry_regime"].eq("BULLISH")].iloc[0]
+    neutral = result.loc[result["entry_regime"].eq("NEUTRAL")].iloc[0]
+    assert bullish["trades"] == 3
+    assert bullish["net_pnl"] == 60
+    assert bullish["win_rate"] == pytest.approx(2 / 3)
+    assert bullish["profit_factor"] == 4
+    assert neutral["trades"] == 1
+    assert neutral["profit_factor"] == float("inf")
+
+
+def test_paper_summary_ignores_open_positions():
+    from zdi.paper import summarize_paper_trades
+
+    result = summarize_paper_trades([
+        {"status": "OPEN", "realized_pnl": None, "entry_regime": "BULLISH", "strategy": "BULL PUT"}
+    ])
+    assert result.empty

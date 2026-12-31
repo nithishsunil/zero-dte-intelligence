@@ -1,5 +1,9 @@
 name: CI
 
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [main, feature/public-live-market-data, feature/public-live-smoke-check, feature/public-spx-spot-quote, feature/spx-market-intelligence-v1, feature/defined-risk-setup-evaluator, feature/neutral-defined-risk-strategies]

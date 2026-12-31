@@ -132,10 +132,12 @@ def render_chain_panel(raw_chain: pd.DataFrame, source_label: str, current_spot:
                 max_risk_per_spread=MAX_RISK_PER_SPREAD,
             )
         if setup["status"] == "CANDIDATES":
+            st.session_state["latest_candidates"] = setup["candidates"]
             st.success(f"{setup['candidate_count']} defined-risk candidate(s) passed the current filters.")
             st.dataframe(pd.DataFrame(setup["candidates"]), use_container_width=True, hide_index=True)
             st.info(setup["reason"])
         else:
+            st.session_state["latest_candidates"] = []
             st.warning(f"WAIT — {setup['reason']}")
     st.caption("READY FOR ANALYSIS means only that basic data checks passed. It is not a trade signal or execution approval.")
 

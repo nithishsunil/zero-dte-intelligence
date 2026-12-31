@@ -36,7 +36,7 @@ def test_bearish_regime_returns_long_puts_with_capped_payoff():
     best = result["candidates"][0]
     assert best["strategy"] == "LONG PUT" and best["option_type"] == "put"
     assert best["premium_risk"] == 1020 and best["breakeven"] == 6989.8
-    assert best["max_profit"] == 699980 and best["max_profit_description"].startswith("Capped")
+    assert best["max_profit"] == 698980 and best["max_profit_description"].startswith("Capped")
 
 
 def test_long_options_reject_future_expiry_and_neutral_regime():

@@ -47,6 +47,7 @@ with st.sidebar:
     st.caption("When connected, Public.com supplies the default SPX spot quote.")
 
 def render_chain_panel(raw_chain: pd.DataFrame, source_label: str, current_spot: float) -> None:
+    st.session_state["latest_candidates"] = []
     prepared = prepare_chain(raw_chain, current_spot if current_spot > 0 else None)
     readiness = assess_market_readiness(prepared, current_spot if current_spot > 0 else None)
     st.session_state["prepared_chain"] = prepared
@@ -350,6 +351,7 @@ st.divider()
 st.caption("Research only. Public integration is read-only; no broker order endpoint is implemented.")
 
 
+@st.fragment(run_every="15s")
 def render_paper_journal() -> None:
     """Record manual paper-account fills; this UI has no broker connection."""
     st.header("Paper-account test journal")
@@ -389,13 +391,27 @@ def render_paper_journal() -> None:
             key="paper_candidate_index",
         )
         selected = candidates[candidate_index]
+        leg_rows = []
+        for role, symbol_key, strike_key in (
+            ("Short", "short_symbol", "short_strike"),
+            ("Long", "long_symbol", "long_strike"),
+            ("Short put", "short_put_symbol", "short_put_strike"),
+            ("Long put", "long_put_symbol", "long_put_strike"),
+            ("Short call", "short_call_symbol", "short_call_strike"),
+            ("Long call", "long_call_symbol", "long_call_strike"),
+        ):
+            if selected.get(symbol_key):
+                leg_rows.append({
+                    "leg": role,
+                    "symbol": selected.get(symbol_key),
+                    "strike": selected.get(strike_key),
+                    "quantity": 1,
+                })
+        st.dataframe(pd.DataFrame(leg_rows), use_container_width=True, hide_index=True)
         st.caption(
-            "Candidate symbols: "
-            + str(selected.get("short_symbol", selected.get("short_put_symbol", "")))
-            + " / "
-            + str(selected.get("long_symbol", selected.get("long_put_symbol", "")))
-            + " · Estimated max loss: "
+            "Estimated max loss for the candidate sizing: "
             + format(selected.get("max_loss", 0), ",.2f")
+            + " dollars. Verify every option symbol, side, quantity and expiry in the paper broker before submitting."
         )
         e1, e2, e3 = st.columns(3)
         entry_credit = e1.number_input("Actual entry credit (points)", min_value=0.0, value=0.0, step=0.05, format="%.2f")

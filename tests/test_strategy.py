@@ -84,3 +84,28 @@ def test_spreads_use_conservative_bid_ask_and_dynamic_width():
     assert candidate["width_points"] == 5.0
     assert candidate["max_profit"] == 150.0
     assert candidate["max_loss"] == 350.0
+
+
+
+def test_vertical_spreads_reject_non_today_expiration_when_required():
+    result = evaluate_vertical_spreads(
+        _chain(),
+        {"regime": "BULLISH"},
+        7000,
+        expected_expiration="2026-12-30",
+    )
+    assert result["status"] == "WAIT"
+    assert "same-day expiration" in result["reason"]
+
+
+def test_neutral_structures_reject_non_today_expiration_when_required():
+    from zdi.strategy import evaluate_neutral_structures
+
+    result = evaluate_neutral_structures(
+        _chain(),
+        {"regime": "NEUTRAL / MIXED"},
+        7000,
+        expected_expiration="2026-12-30",
+    )
+    assert result["status"] == "WAIT"
+    assert "same-day expiration" in result["reason"]

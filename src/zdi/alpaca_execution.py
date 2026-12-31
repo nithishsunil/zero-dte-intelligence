@@ -321,11 +321,22 @@ def execute_qualifying_candidates(
     account_level = int(account.get("options_trading_level", 0))
     options_buying_power = float(account.get("options_buying_power", 0))
     positions = client.get_positions()
-    if any(_is_spx_position(position) for position in positions):
-        return {"status": "BLOCKED", "reason": "An SPX/SPXW option position is already open in Alpaca Paper.", "orders": []}
+    spx_positions = [position for position in positions if _is_spx_position(position)]
+    if spx_positions:
+        return {
+            "status": "BLOCKED",
+            "reason": "An SPX/SPXW option position is already open in Alpaca Paper.",
+            "positions": spx_positions,
+            "orders": [],
+        }
     open_orders = client.get_orders(status="open")
-    if any(_contains_spx_order(order) for order in open_orders):
-        return {"status": "BLOCKED", "reason": "An SPX/SPXW option order is already open in Alpaca Paper.", "orders": []}
+    spx_open_orders = [order for order in open_orders if _contains_spx_order(order)]
+    if spx_open_orders:
+        return {
+            "status": "BLOCKED",
+            "reason": "An SPX/SPXW option order is already open in Alpaca Paper.",
+            "orders": spx_open_orders,
+        }
 
     day_orders = client.get_orders(status="all", after=_et_day_start_utc(now))
     submitted_today = [
@@ -334,9 +345,21 @@ def execute_qualifying_candidates(
     ]
     if len(submitted_today) >= max_orders_per_day:
         return {
-            "status": "BLOCKED",
-            "reason": f"Daily ZDI paper-order limit reached ({max_orders_per_day}).",
-            "orders": [],
+            "status": "DAILY_LIMIT_REACHED",
+            "reason": f"Daily ZDI paper-order limit reached ({max_orders_per_day}); existing broker order state is included below.",
+            "orders": [
+                {
+                    "client_order_id": order.get("client_order_id"),
+                    "order_id": order.get("id"),
+                    "broker_status": order.get("status"),
+                    "quantity": order.get("qty"),
+                    "filled_quantity": order.get("filled_qty"),
+                    "filled_average_price": order.get("filled_avg_price"),
+                    "limit_price": order.get("limit_price"),
+                    "symbols": [leg.get("symbol") for leg in order.get("legs", []) if isinstance(leg, dict)],
+                }
+                for order in submitted_today
+            ],
         }
 
     submitted: list[dict[str, Any]] = []
@@ -368,6 +391,9 @@ def execute_qualifying_candidates(
             submitted.append({
                 "strategy": strategy_key, "status": "ALREADY_SUBMITTED",
                 "client_order_id": client_id, "order_id": existing.get("id"),
+                "broker_status": existing.get("status"),
+                "filled_quantity": existing.get("filled_qty"),
+                "filled_average_price": existing.get("filled_avg_price"),
             })
             continue
         response = client.submit_order(payload)
@@ -377,6 +403,8 @@ def execute_qualifying_candidates(
             "broker_status": response.get("status"),
             "limit_price": response.get("limit_price"),
             "quantity": response.get("qty"),
+            "filled_quantity": response.get("filled_qty"),
+            "filled_average_price": response.get("filled_avg_price"),
             "max_loss_estimate": round(max_loss, 2),
             "symbols": symbols,
         })

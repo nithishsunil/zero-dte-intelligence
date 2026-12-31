@@ -415,7 +415,10 @@ def render_paper_journal() -> None:
         )
         e1, e2, e3 = st.columns(3)
         entry_credit = e1.number_input("Actual entry credit (points)", min_value=0.0, value=0.0, step=0.05, format="%.2f")
-        entry_contracts = e2.number_input("Contracts filled", min_value=1, max_value=100, value=1, step=1)
+        per_contract_risk = float(selected.get("max_loss", 0)) / max(int(selected.get("contracts", 1) or 1), 1)
+        max_paper_contracts = max(1, min(100, int(MAX_RISK_PER_SPREAD // per_contract_risk))) if per_contract_risk > 0 else 1
+        entry_contracts = e2.number_input("Contracts filled", min_value=1, max_value=max_paper_contracts, value=1, step=1)
+        e2.caption(f"Quantity capped by ${MAX_RISK_PER_SPREAD:,.0f} estimated risk per position.")
         entry_fees = e3.number_input("Entry fees ($)", min_value=0.0, value=0.0, step=0.10)
         if st.button("Record paper entry", type="primary", disabled=entry_credit <= 0):
             try:
@@ -424,6 +427,7 @@ def render_paper_journal() -> None:
                     entry_credit=entry_credit,
                     contracts=int(entry_contracts),
                     fees=entry_fees,
+                    max_risk=MAX_RISK_PER_SPREAD,
                 )
                 st.session_state["paper_trades"].append(trade)
                 st.success(f"Recorded paper trade {trade['trade_id']}.")

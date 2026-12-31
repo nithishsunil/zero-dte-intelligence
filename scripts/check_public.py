@@ -6,15 +6,19 @@ Run from the repository root after configuring auth.properties:
 from __future__ import annotations
 
 import argparse
-from datetime import date, datetime
+from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import pandas as pd
 
 from zdi.analytics import prepare_chain
 from zdi.ingestion import normalize_chain
-from zdi.public_data import PublicAPIError, PublicMarketDataClient, choose_expiration, load_public_credentials
-
+from zdi.public_data import (
+    PublicAPIError,
+    PublicMarketDataClient,
+    choose_expiration,
+    load_public_credentials,
+)
 
 
 def main() -> int:

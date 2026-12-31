@@ -8,7 +8,12 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-from zdi.public_data import PublicAPIError, PublicMarketDataClient, choose_expiration, load_public_credentials
+from zdi.public_data import (
+    PublicAPIError,
+    PublicMarketDataClient,
+    choose_expiration,
+    load_public_credentials,
+)
 
 
 def main() -> int:

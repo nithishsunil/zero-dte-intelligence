@@ -112,6 +112,12 @@ The reported-risk ratio is **not** return on account equity, margin, or portfoli
 Each defined-risk candidate now includes a research-only management reference: a take-profit prompt at 50% of the estimated entry credit (the estimated close debit is 50% of the initial credit) and a time-exit reference of 16:00 America/New_York. These values are displayed for review only. They are not broker orders, guaranteed fills, or automated exits; refresh quotes and account for spreads, fees, slippage and expiration mechanics before making any independent decision. No numeric stop-loss is implied by this reference; the candidate maximum loss and invalidation notes remain separately visible.
 
 
+## GitHub Actions full strategy scan
+
+Run Actions > Full ZDI SPX strategy scan > Run workflow to execute the read-only engine on a hosted runner. The default run samples fresh Public.com SPX spot quotes for 20 minutes (21 polls at 60-second intervals), builds at least 20 locally sampled one-minute bars, classifies the regime, fetches the exact same-day SPX option chain, applies quote/readiness gates, and evaluates every strategy eligible for that regime. Bullish runs evaluate bull put credit spreads and long calls; bearish runs evaluate bear call credit spreads and long puts; neutral/mixed runs evaluate iron condors and short iron butterflies. Ineligible strategies are explicitly marked SUPPRESSED.
+
+The workflow uploads the zdi-full-strategy-scan artifact with JSON, Markdown, CSV candidate rankings, the prepared chain, sampled bars and raw spot samples. If quote freshness or chain readiness fails, the report records WAIT rather than bypassing the gate. The workflow is read-only and never submits orders. Default strategy risk caps apply unless optional repository Actions variables override them.
+
 ## Manual paper-account testing
 
 The dashboard includes a paper journal for defined-risk candidates. It does NOT connect to a broker or submit orders. To test with a broker's paper/simulation account:

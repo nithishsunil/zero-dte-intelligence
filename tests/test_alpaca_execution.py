@@ -4,8 +4,8 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from zdi.alpaca_execution import (
-    AlpacaExecutionError,
     PAPER_API_URL,
+    AlpacaExecutionError,
     build_order_payload,
     execute_qualifying_candidates,
 )

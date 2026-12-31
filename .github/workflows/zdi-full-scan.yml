@@ -1,0 +1,66 @@
+name: ZDI full SPX 0DTE scan
+
+on:
+  workflow_dispatch:
+    inputs:
+      sample_minutes:
+        description: "Minutes of locally sampled SPX tape (minimum 20)"
+        required: true
+        default: "21"
+        type: string
+      poll_seconds:
+        description: "Seconds between Public SPX quote polls"
+        required: true
+        default: "15"
+        type: string
+      max_risk:
+        description: "Maximum estimated loss per spread in USD"
+        required: true
+        default: "500"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  full-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install project
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+      - name: Validate configuration
+        env:
+          PUBLIC_SECRET_KEY: ${{ secrets.PUBLIC_SECRET_KEY }}
+          PUBLIC_ACCOUNT_NUMBER: ${{ secrets.PUBLIC_ACCOUNT_NUMBER }}
+          ZDI_MAX_RISK_PER_SPREAD: ${{ inputs.max_risk }}
+        run: |
+          if [ -z "$PUBLIC_SECRET_KEY" ] || [ -z "$PUBLIC_ACCOUNT_NUMBER" ]; then
+            echo "::error::Add PUBLIC_SECRET_KEY and PUBLIC_ACCOUNT_NUMBER in repository Actions secrets."
+            exit 2
+          fi
+          python -c "from zdi.risk_settings import load_max_risk_per_spread; print('Risk cap:', load_max_risk_per_spread())"
+      - name: Run complete ZDI scan (read-only)
+        env:
+          PUBLIC_SECRET_KEY: ${{ secrets.PUBLIC_SECRET_KEY }}
+          PUBLIC_ACCOUNT_NUMBER: ${{ secrets.PUBLIC_ACCOUNT_NUMBER }}
+          ZDI_MAX_RISK_PER_SPREAD: ${{ inputs.max_risk }}
+        run: |
+          python scripts/run_full_scan.py \
+            --sample-minutes "${{ inputs.sample_minutes }}" \
+            --poll-seconds "${{ inputs.poll_seconds }}" \
+            --output-dir output/full_scan
+      - name: Upload full scan report
+        if: always() && hashFiles('output/full_scan/**') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: zdi-full-spx-scan
+          path: output/full_scan/
+          retention-days: 14

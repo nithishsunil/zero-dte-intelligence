@@ -110,3 +110,16 @@ The dashboard includes a paper journal for defined-risk candidates. It does NOT 
 6. Download the journal CSV after each session; upload it on the next session to continue the record.
 
 The journal records the entry-time SPX spot, sampled regime, RSI, EMA and ATR context alongside each paper trade, then summarizes closed paper outcomes by regime and strategy. It calculates realized P&L as (actual entry credit minus actual exit debit) multiplied by contracts and 100, minus total fees. Open positions have no live mark-to-market, and the journal does not persist unless its CSV is downloaded. It does not model partial fills, legging risk, assignment/exercise, broker buying-power rules or live order routing. Paper fills may differ materially from real fills. Do not use live-account credentials or enable live execution; no execution integration exists in this MVP.
+
+
+## GitHub-hosted full SPX 0DTE scan
+
+Run the complete read-only scan without starting the local Streamlit dashboard:
+
+1. Open **Actions → ZDI full SPX 0DTE scan → Run workflow**.
+2. Keep the defaults: 21 minutes of sampling, 15-second polling, and a $500 maximum estimated loss per spread.
+3. The hosted runner authenticates with the repository Actions secrets `PUBLIC_SECRET_KEY` and `PUBLIC_ACCOUNT_NUMBER`.
+4. It samples Public SPX index quotes into local one-minute OHLC bars, requires at least 20 bars, retrieves today's SPXW chain, applies quote freshness/liquidity gates, evaluates the sampled regime's directional or neutral strategy family, and ranks up to five candidates.
+5. Download the `zdi-full-spx-scan` artifact. It contains `scan_summary.json`, `ranked_candidates.csv`, `chain_diagnostics.csv`, and `sampled_spx_bars.csv`.
+
+The workflow has a 30-minute timeout and is intended to be started during regular market hours. A new GitHub runner starts with no prior local tape history, so it must collect its own 20 one-minute bars (about 20–21 minutes). If Public quotes are stale, the same-day expiry is unavailable, or the tape is insufficient, the scan fails closed or returns WAIT. All outputs are research-only. No broker integration, orders, paper fills, or automatic exits are involved. GitHub-hosted execution does not make delayed/stale data live or establish a predictive edge.

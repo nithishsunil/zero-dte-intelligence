@@ -25,6 +25,9 @@ For local development, create an **untracked** `auth.properties` file in the rep
 [PUBLIC]
 PUBLIC_SECRET_KEY = "your-public-secret"
 PUBLIC_ACCOUNT_NUMBER = "your-public-account-number"
+
+[RISK]
+MAX_RISK_PER_SPREAD = 500
 ```
 
 The loader reads this file automatically. Environment variables take precedence and support GitHub Actions. Both `PUBLIC_ACCOUNT_NUMBER` and the older `PUBLIC_ACCOUNT_ID` environment/property alias are accepted. The file is ignored by Git; never commit it or share its contents. The optional `[TRADINGVIEW]` section is not read by ZDI.
@@ -48,7 +51,7 @@ TradingView's terms restrict automated extraction, undocumented endpoints, and n
 - No order placement or automatic execution.
 - No naked short calls or puts in future strategy modules.
 - Missing or stale timestamps remain visible; unknown freshness is never labelled live.
-- The discussed $5,000 capital budget and $2,000 daily-loss limit are provisional research inputs, not active execution controls.
+- The candidate selector applies a configurable **$500 maximum estimated loss per spread** by default. Set `[RISK] MAX_RISK_PER_SPREAD = 500` in the untracked `auth.properties` file, or override it with `ZDI_MAX_RISK_PER_SPREAD`. This is a research-candidate filter based on displayed bid/ask estimates, not an account-level risk control or execution safeguard. The discussed $5,000 capital budget and $2,000 daily-loss limit remain provisional research inputs, not active execution controls.
 
 
 ## Live SPX tape and gamma levels

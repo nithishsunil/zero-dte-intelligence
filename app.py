@@ -37,6 +37,8 @@ st.caption(f"Candidate risk filter: maximum estimated loss ${MAX_RISK_PER_SPREAD
 with st.sidebar:
     st.header("Market data")
     use_public = st.checkbox("Connect to Public.com SPX chain", value=False)
+    if not use_public:
+        st.session_state["latest_candidates"] = []
     st.caption("Local: auth.properties · GitHub Actions: repository secrets.")
     st.divider()
     st.header("Upload data")
@@ -145,6 +147,7 @@ def render_chain_panel(raw_chain: pd.DataFrame, source_label: str, current_spot:
 if use_public:
     public_secret, public_account = load_public_credentials()
     if not public_secret or not public_account:
+        st.session_state["latest_candidates"] = []
         st.error("Public credentials are not configured. Add a [PUBLIC] section to local auth.properties or configure PUBLIC_SECRET_KEY and PUBLIC_ACCOUNT_NUMBER as server secrets.")
     else:
         @st.fragment(run_every="15s")
@@ -265,6 +268,7 @@ if use_public:
                             effective_spot,
                         )
                     except (PublicAPIError, ValueError, TypeError, KeyError) as exc:
+                        st.session_state["latest_candidates"] = []
                         st.warning(f"Automatic SPX chain refresh unavailable: {exc}")
 
                 if expiry is not None:

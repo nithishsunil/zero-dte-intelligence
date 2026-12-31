@@ -10,6 +10,24 @@ from typing import Any
 import pandas as pd
 
 
+def _management_plan(credit: float, max_profit: float) -> dict[str, Any]:
+    """Describe a 50%-of-credit take-profit and 16:00 ET time exit.
+
+    These are review prompts only; no order or automated exit is created.
+    """
+    return {
+        "profit_target_pct": 0.50,
+        "profit_target_pnl": max_profit * 0.50,
+        "target_close_debit": credit * 0.50,
+        "time_exit_et": "16:00",
+        "management_note": (
+            "Research-only: consider closing when the spread debit is at or below "
+            "50% of entry credit, or by 16:00 America/New_York. Recheck live quotes; "
+            "fills, fees and slippage are not modeled."
+        ),
+    }
+
+
 def evaluate_vertical_spreads(
     chain: pd.DataFrame,
     market: dict[str, Any],
@@ -128,6 +146,7 @@ def evaluate_vertical_spreads(
                 "estimated_credit": credit,
                 "max_profit": max_profit,
                 "max_loss": max_loss,
+                **_management_plan(credit, max_profit),
                 "breakeven": breakeven,
                 "contracts": contracts,
                 "risk_reward": max_profit / max_loss,
@@ -248,6 +267,7 @@ def evaluate_neutral_structures(
             "put_width_points": put_width, "call_width_points": call_width,
             "estimated_credit": credit, "max_profit": max_profit,
             "max_loss": max_loss,
+            **_management_plan(credit, max_profit),
             "lower_breakeven": float(sp["strike"] - credit),
             "upper_breakeven": float(sc["strike"] + credit),
             "contracts": contracts, "risk_reward": max_profit / max_loss,

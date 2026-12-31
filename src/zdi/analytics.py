@@ -26,11 +26,67 @@ def summarize_trades(trades: pd.DataFrame) -> dict[str, float | int | None]:
 
 
 def trade_type_breakdown(trades: pd.DataFrame) -> pd.DataFrame:
-    if "type" not in trades.columns:
+    """Compare realized performance by strategy type without inferring signals."""
+    if not {"type", "pnl"}.issubset(trades.columns):
         return pd.DataFrame()
-    return trades.groupby("type", dropna=False)["pnl"].agg(
-        trades="count", net_pnl="sum", average_pnl="mean"
-    ).reset_index()
+    data = trades.copy()
+    data["pnl"] = pd.to_numeric(data["pnl"], errors="coerce")
+    data = data.dropna(subset=["pnl"])
+    rows: list[dict[str, object]] = []
+    for trade_type, group in data.groupby("type", dropna=False):
+        pnl = group["pnl"]
+        wins = pnl.loc[pnl.gt(0)]
+        losses = pnl.loc[pnl.lt(0)]
+        gross_profit = float(wins.sum())
+        gross_loss = float(abs(losses.sum()))
+        profit_factor = (
+            gross_profit / gross_loss
+            if gross_loss > 0
+            else (float("inf") if gross_profit > 0 else None)
+        )
+        row: dict[str, object] = {
+            "type": trade_type,
+            "trades": int(pnl.size),
+            "wins": int(pnl.gt(0).sum()),
+            "losses": int(pnl.lt(0).sum()),
+            "win_rate": float(pnl.gt(0).mean()),
+            "net_pnl": float(pnl.sum()),
+            "average_pnl": float(pnl.mean()),
+            "gross_profit": gross_profit,
+            "gross_loss": gross_loss,
+            "profit_factor": profit_factor,
+        }
+        if "risk" in group.columns:
+            row["average_risk"] = float(pd.to_numeric(group["risk"], errors="coerce").mean())
+        rows.append(row)
+    return pd.DataFrame(rows).sort_values("net_pnl", ascending=False).reset_index(drop=True)
+
+
+def trade_entry_time_breakdown(trades: pd.DataFrame) -> pd.DataFrame:
+    """Summarize realized outcomes by New York entry hour (SPX market time)."""
+    if not {"openDate", "pnl"}.issubset(trades.columns):
+        return pd.DataFrame()
+    data = trades.copy()
+    data["pnl"] = pd.to_numeric(data["pnl"], errors="coerce")
+    timestamps = pd.to_datetime(data["openDate"], errors="coerce", utc=True)
+    data = data.assign(
+        entry_hour=timestamps.dt.tz_convert("America/New_York").dt.hour
+    ).dropna(subset=["entry_hour", "pnl"])
+    if data.empty:
+        return pd.DataFrame(columns=[
+            "entry_hour_et", "trades", "win_rate", "net_pnl", "average_pnl"
+        ])
+    result = data.groupby("entry_hour", as_index=False).agg(
+        trades=("pnl", "count"),
+        win_rate=("pnl", lambda values: float(values.gt(0).mean())),
+        net_pnl=("pnl", "sum"),
+        average_pnl=("pnl", "mean"),
+    )
+    result = result.rename(columns={"entry_hour": "entry_hour_et"})
+    result["entry_hour_et"] = result["entry_hour_et"].map(
+        lambda hour: f"{int(hour):02d}:00–{int(hour):02d}:59"
+    )
+    return result.sort_values("entry_hour_et").reset_index(drop=True)
 
 
 def prepare_chain(

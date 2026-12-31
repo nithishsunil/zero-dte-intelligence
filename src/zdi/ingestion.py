@@ -21,7 +21,17 @@ def normalize_trade_log(frame: pd.DataFrame) -> pd.DataFrame:
             data[column] = pd.to_numeric(data[column], errors="coerce")
     for column in TRADE_DATES:
         if column in data.columns:
-            data[column] = pd.to_datetime(data[column], errors="coerce", utc=True)
+            def to_utc_market_time(value: object) -> pd.Timestamp:
+                timestamp = pd.to_datetime(value, errors="coerce")
+                if pd.isna(timestamp):
+                    return pd.NaT
+                if timestamp.tzinfo is None:
+                    timestamp = timestamp.tz_localize(
+                        "America/New_York", ambiguous="NaT", nonexistent="NaT"
+                    )
+                return timestamp.tz_convert("UTC")
+
+            data[column] = data[column].map(to_utc_market_time)
     if "pnl" not in data.columns:
         raise ValueError("Trade log must contain a 'pnl' column.")
     data["pnl"] = pd.to_numeric(data["pnl"], errors="coerce")

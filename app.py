@@ -14,6 +14,7 @@ from zdi.analytics import (
     summarize_chain,
     summarize_gamma_levels,
     summarize_trades,
+    trade_entry_time_breakdown,
     trade_type_breakdown,
 )
 from zdi.ingestion import normalize_chain, normalize_trade_log
@@ -23,11 +24,14 @@ from zdi.public_data import (
     choose_expiration,
     load_public_credentials,
 )
+from zdi.risk_settings import load_max_risk_per_spread
 from zdi.strategy import evaluate_neutral_structures, evaluate_vertical_spreads
 
 st.set_page_config(page_title="ZeroDTE Intelligence", page_icon="📈", layout="wide")
 st.title("ZeroDTE Intelligence")
 st.caption("Standalone SPX/SPXW research dashboard · MVP 0.3 · Read-only market data")
+MAX_RISK_PER_SPREAD = load_max_risk_per_spread()
+st.caption(f"Candidate risk filter: maximum estimated loss ${MAX_RISK_PER_SPREAD:,.0f} per spread · research filter only")
 
 with st.sidebar:
     st.header("Market data")
@@ -115,6 +119,7 @@ def render_chain_panel(raw_chain: pd.DataFrame, source_label: str, current_spot:
                 market_snapshot,
                 current_spot,
                 expected_expiration=pd.Timestamp.now(tz="America/New_York").date().isoformat(),
+                max_risk_per_spread=MAX_RISK_PER_SPREAD,
             )
             st.markdown("**Neutral setup evaluation**")
         else:
@@ -123,6 +128,7 @@ def render_chain_panel(raw_chain: pd.DataFrame, source_label: str, current_spot:
                 market_snapshot,
                 current_spot,
                 expected_expiration=pd.Timestamp.now(tz="America/New_York").date().isoformat(),
+                max_risk_per_spread=MAX_RISK_PER_SPREAD,
             )
         if setup["status"] == "CANDIDATES":
             st.success(f"{setup['candidate_count']} defined-risk candidate(s) passed the current filters.")
@@ -277,13 +283,19 @@ if trade_file is not None:
         k4.metric("Profit factor", "∞" if pf == float("inf") else (f"{pf:.2f}" if pf is not None else "N/A"))
         breakdown = trade_type_breakdown(trades)
         if not breakdown.empty:
-            st.markdown("**Results by trade type**")
+            st.markdown("**Performance by strategy type**")
+            st.caption("Includes win rate, profit factor and average reported risk. Historical results are descriptive, not predictive.")
             st.dataframe(breakdown, use_container_width=True, hide_index=True)
         if "openDate" in trades and trades["openDate"].notna().any():
             daily = trades.dropna(subset=["openDate"]).copy()
-            daily["day"] = daily["openDate"].dt.date
+            daily["day"] = daily["openDate"].dt.tz_convert("America/New_York").dt.date
             st.markdown("**Daily realized P&L**")
             st.line_chart(daily.groupby("day")["pnl"].sum())
+            by_hour = trade_entry_time_breakdown(trades)
+            if not by_hour.empty:
+                st.markdown("**Performance by entry hour (New York time)**")
+                st.caption("Descriptive history only; small samples by hour should not be treated as an entry-time rule.")
+                st.dataframe(by_hour, use_container_width=True, hide_index=True)
         st.markdown("**Trade records**")
         st.dataframe(trades, use_container_width=True, hide_index=True)
     except (ValueError, TypeError, KeyError, pd.errors.ParserError) as exc:

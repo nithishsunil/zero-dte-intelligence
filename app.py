@@ -25,14 +25,15 @@ from zdi.public_data import (
     choose_expiration,
     load_public_credentials,
 )
-from zdi.risk_settings import load_max_risk_per_spread
+from zdi.risk_settings import load_strategy_risk_limits
 from zdi.strategy import evaluate_neutral_structures, evaluate_vertical_spreads
 
 st.set_page_config(page_title="ZeroDTE Intelligence", page_icon="📈", layout="wide")
 st.title("ZeroDTE Intelligence")
 st.caption("Standalone SPX/SPXW research dashboard · MVP 0.3 · Read-only market data")
-MAX_RISK_PER_SPREAD = load_max_risk_per_spread()
-st.caption(f"Candidate risk filter: maximum estimated loss ${MAX_RISK_PER_SPREAD:,.0f} per spread · research filter only")
+RISK_LIMITS = load_strategy_risk_limits()
+MAX_RISK_PER_SPREAD = RISK_LIMITS["credit_spread"]
+st.caption("Candidate risk limits (research filters): " + " · ".join(f"{name.replace('_', ' ').title()} ${amount:,.0f}" for name, amount in RISK_LIMITS.items()))
 
 with st.sidebar:
     st.header("Market data")
@@ -138,7 +139,7 @@ def render_chain_panel(raw_chain: pd.DataFrame, source_label: str, current_spot:
                 market_snapshot,
                 current_spot,
                 expected_expiration=pd.Timestamp.now(tz="America/New_York").date().isoformat(),
-                max_risk_per_spread=MAX_RISK_PER_SPREAD,
+                max_risk_per_spread=RISK_LIMITS["iron_condor"],
             )
             st.markdown("**Neutral setup evaluation**")
         else:
@@ -147,7 +148,7 @@ def render_chain_panel(raw_chain: pd.DataFrame, source_label: str, current_spot:
                 market_snapshot,
                 current_spot,
                 expected_expiration=pd.Timestamp.now(tz="America/New_York").date().isoformat(),
-                max_risk_per_spread=MAX_RISK_PER_SPREAD,
+                max_risk_per_spread=RISK_LIMITS["credit_spread"],
                 spot_quote_age_seconds=spot_quote_age,
             )
         if setup["status"] == "CANDIDATES":

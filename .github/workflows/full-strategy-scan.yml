@@ -1,0 +1,62 @@
+name: Full ZDI SPX strategy scan
+
+on:
+  workflow_dispatch:
+    inputs:
+      sample_minutes:
+        description: "Fresh SPX sampling minutes (minimum 20)"
+        required: true
+        default: "20"
+        type: number
+      sample_interval_seconds:
+        description: "Seconds between Public spot polls"
+        required: true
+        default: "60"
+        type: number
+
+permissions:
+  contents: read
+
+jobs:
+  full-strategy-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      PUBLIC_SECRET_KEY: ${{ secrets.PUBLIC_SECRET_KEY }}
+      PUBLIC_ACCOUNT_NUMBER: ${{ secrets.PUBLIC_ACCOUNT_NUMBER }}
+      ZDI_MAX_RISK_PER_CREDIT_SPREAD: ${{ vars.ZDI_MAX_RISK_PER_CREDIT_SPREAD }}
+      ZDI_MAX_RISK_PER_IRON_CONDOR: ${{ vars.ZDI_MAX_RISK_PER_IRON_CONDOR }}
+      ZDI_MAX_RISK_PER_IRON_BUTTERFLY: ${{ vars.ZDI_MAX_RISK_PER_IRON_BUTTERFLY }}
+      ZDI_MAX_RISK_PER_LONG_CALL: ${{ vars.ZDI_MAX_RISK_PER_LONG_CALL }}
+      ZDI_MAX_RISK_PER_LONG_PUT: ${{ vars.ZDI_MAX_RISK_PER_LONG_PUT }}
+      SAMPLE_MINUTES: ${{ inputs.sample_minutes }}
+      SAMPLE_INTERVAL_SECONDS: ${{ inputs.sample_interval_seconds }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install project
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+      - name: Validate credentials
+        run: |
+          if [ -z "$PUBLIC_SECRET_KEY" ] || [ -z "$PUBLIC_ACCOUNT_NUMBER" ]; then
+            echo "::error::Add PUBLIC_SECRET_KEY and PUBLIC_ACCOUNT_NUMBER to repository Actions secrets."
+            exit 2
+          fi
+      - name: Run full read-only strategy evaluation
+        run: |
+          python scripts/run_strategy_scan.py \
+            --sample-minutes "$SAMPLE_MINUTES" \
+            --sample-interval-seconds "$SAMPLE_INTERVAL_SECONDS" \
+            --output-dir output/strategy-scan
+      - name: Upload full strategy report
+        if: always() && hashFiles('output/strategy-scan/*') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: zdi-full-strategy-scan
+          path: output/strategy-scan/
+          retention-days: 14

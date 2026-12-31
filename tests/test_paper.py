@@ -26,9 +26,15 @@ def _candidate():
 
 
 def test_manual_paper_trade_records_candidate_and_actual_entry_credit():
-    trade = create_paper_trade(_candidate(), entry_credit=1.42, contracts=2, fees=2.60)
+    trade = create_paper_trade(
+        _candidate(), entry_credit=1.42, contracts=2, fees=2.60,
+        market_context={"spot": 7001.5, "regime": "BULLISH", "rsi14": 54.2},
+    )
     assert trade["status"] == "OPEN"
     assert trade["entry_time_et"]
+    assert trade["entry_spot"] == 7001.5
+    assert trade["entry_regime"] == "BULLISH"
+    assert trade["entry_rsi14"] == 54.2
     assert trade["entry_credit"] == 1.42
     assert trade["contracts"] == 2
     assert trade["estimated_max_loss"] == 700

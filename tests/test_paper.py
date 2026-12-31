@@ -28,6 +28,7 @@ def _candidate():
 def test_manual_paper_trade_records_candidate_and_actual_entry_credit():
     trade = create_paper_trade(_candidate(), entry_credit=1.42, contracts=2, fees=2.60)
     assert trade["status"] == "OPEN"
+    assert trade["entry_time_et"]
     assert trade["entry_credit"] == 1.42
     assert trade["contracts"] == 2
     assert trade["estimated_max_loss"] == 700
@@ -43,6 +44,7 @@ def test_close_paper_trade_calculates_realized_pnl_after_fees():
     trade = create_paper_trade(_candidate(), entry_credit=1.50, contracts=1, fees=1.30)
     closed = close_paper_trade(trade, exit_debit=0.50, fees=2.60)
     assert closed["status"] == "CLOSED"
+    assert closed["exit_time_et"]
     assert closed["realized_pnl"] == 97.4
     assert closed["exit_debit"] == 0.50
     assert trade["status"] == "OPEN"

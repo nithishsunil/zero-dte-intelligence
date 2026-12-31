@@ -26,6 +26,10 @@ For local development, create an **untracked** `auth.properties` file in the rep
 PUBLIC_SECRET_KEY = "your-public-secret"
 PUBLIC_ACCOUNT_NUMBER = "your-public-account-number"
 
+[ALPACA]
+AL_PAPER_KEY = "your-alpaca-paper-key"
+AL_PAPER_SECRET = "your-alpaca-paper-secret"
+
 [RISK]
 # Legacy shared fallback for credit spreads and neutral structures.
 MAX_RISK_PER_SPREAD = 500
@@ -37,7 +41,7 @@ MAX_RISK_PER_LONG_CALL = 1000
 MAX_RISK_PER_LONG_PUT = 1000
 ```
 
-The loader reads this file automatically. Environment variables take precedence and support GitHub Actions. Both `PUBLIC_ACCOUNT_NUMBER` and the older `PUBLIC_ACCOUNT_ID` environment/property alias are accepted. The file is ignored by Git; never commit it or share its contents. The optional `[TRADINGVIEW]` section is not read by ZDI.
+The loaders read this file automatically. Environment variables take precedence and support GitHub Actions. In GitHub repository Actions secrets, use the same names: `AL_PAPER_KEY` and `AL_PAPER_SECRET`. Never use live Alpaca credentials. Both `PUBLIC_ACCOUNT_NUMBER` and the older `PUBLIC_ACCOUNT_ID` environment/property alias are accepted. The file is ignored by Git; never commit it or share its contents. The optional `[TRADINGVIEW]` section is not read by ZDI.
 
 ## Run locally
 

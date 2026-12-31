@@ -67,7 +67,8 @@ def test_paper_trade_rejects_invalid_fills_and_quantities():
     with pytest.raises(ValueError, match="Contracts"):
         create_paper_trade(_candidate(), entry_credit=1.0, contracts=0)
     trade = create_paper_trade(_candidate(), entry_credit=1.0)
-    with pytest.raises(ValueError, match="OPEN"):
-        close_paper_trade(trade, exit_debit=1.0)
     with pytest.raises(ValueError, match="negative"):
         close_paper_trade(trade, exit_debit=-0.1)
+    closed = close_paper_trade(trade, exit_debit=0.5)
+    with pytest.raises(ValueError, match="OPEN"):
+        close_paper_trade(closed, exit_debit=0.25)

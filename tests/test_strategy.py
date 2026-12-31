@@ -28,6 +28,10 @@ def test_bullish_market_builds_defined_risk_put_credit_spread():
     assert candidate["max_loss"] > 0
     assert candidate["defined_risk"] is True
     assert candidate["legs"] == 2
+    assert candidate["profit_target_pct"] == 0.5
+    assert candidate["profit_target_pnl"] == 75.0
+    assert candidate["target_close_debit"] == 0.75
+    assert candidate["time_exit_et"] == "16:00"
 
 
 def test_bearish_market_builds_defined_risk_call_credit_spread():

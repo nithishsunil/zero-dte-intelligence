@@ -73,6 +73,7 @@ def test_trade_entry_hour_breakdown_uses_new_york_market_time():
     assert result["entry_hour_et"].tolist() == ["10:00–10:59", "11:00–11:59", "12:00–12:59"]
     assert result["trades"].tolist() == [1, 1, 1]
     assert result["net_pnl"].tolist() == [100, -50, 200]
+    assert result["profit_factor"].tolist() == [float("inf"), 0.0, float("inf")]
 
 
 def test_chain_gex_is_convention_proxy():

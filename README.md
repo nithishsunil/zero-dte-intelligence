@@ -90,7 +90,7 @@ Each defined-risk candidate now includes a research-only management reference: a
 
 The dashboard includes a paper journal for defined-risk candidates. It does NOT connect to a broker or submit orders. To test with a broker's paper/simulation account:
 
-1. Enable Public.com market data and wait for a fresh SPX quote, current same-day expiry, fresh/liquid option legs and a current sampled market regime.
+1. Enable Public.com market data and wait for a fresh SPX quote, current same-day expiry, fresh/liquid option legs and a current sampled market regime. The initial regime read needs 20 locally sampled one-minute bars, so allow about 20 minutes of valid quote sampling after startup.
 2. Review the candidate's complete option-leg symbols, expiry, displayed bid/ask, estimated credit, maximum loss, break-even, take-profit reference and time exit.
 3. Independently enter the complete multi-leg position in the broker's PAPER/SIMULATION account only. Confirm the broker shows the intended legs, quantities, same-day expiry and defined maximum loss.
 4. Enter the actual net credit fill, filled contract count and entry fees in ZDI's Paper-account test journal. Never substitute the estimated credit for the actual fill.

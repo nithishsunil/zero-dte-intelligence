@@ -142,6 +142,10 @@ def test_vertical_candidates_include_entry_window_risk_ratios_and_quote_evidence
     assert best["quote_timestamp_oldest"] is not None
     assert best["entry_window_et"] == "09:45-14:30"
     assert best["latest_entry_et"] == "14:30"
+    assert best["entry_window_status"] in {"OPEN", "CLOSED"}
+    assert isinstance(best["entry_eligible_now"], bool)
+    assert best["evaluated_at_et"].endswith("-05:00") or best["evaluated_at_et"].endswith("-04:00")
+    assert best["spot_quote_status"] == "FRESH"
     assert "confirm SPX" in best["entry_trigger"]
     assert "composite score" in best["ranking_reason"].lower()
 

@@ -187,7 +187,7 @@ def test_blocks_stale_spot_and_outside_entry_window_without_api_calls():
         spot_quote_age_seconds=1,
         now_et=datetime(2026, 12, 31, 15, 0, tzinfo=ET),
     )
-    assert stale["status"] == "BLOCKED"
+    assert stale["status"] == "SPOT_QUOTE_STALE"
     assert outside["status"] == "OUTSIDE_ENTRY_WINDOW"
     assert client.submitted == []
 

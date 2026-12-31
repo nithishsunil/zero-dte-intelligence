@@ -39,6 +39,17 @@ def test_neutral_market_can_build_iron_butterfly():
     assert item["long_put_strike"] < 7000 < item["long_call_strike"]
 
 
+def test_neutral_structures_respect_configured_max_risk():
+    result = evaluate_neutral_structures(
+        _neutral_chain(),
+        {"regime": "NEUTRAL / MIXED"},
+        7000,
+        max_risk_per_spread=499,
+    )
+    assert result["status"] == "WAIT"
+    assert result["candidates"] == []
+
+
 def test_neutral_structures_are_blocked_in_directional_regimes():
     result = evaluate_neutral_structures(_neutral_chain(), {"regime": "BULLISH"}, 7000)
     assert result["status"] == "WAIT"

@@ -24,10 +24,13 @@ from zdi.public_data import (
     load_public_credentials,
 )
 from zdi.strategy import evaluate_neutral_structures, evaluate_vertical_spreads
+from zdi.risk_settings import load_max_risk_per_spread
 
 st.set_page_config(page_title="ZeroDTE Intelligence", page_icon="📈", layout="wide")
 st.title("ZeroDTE Intelligence")
 st.caption("Standalone SPX/SPXW research dashboard · MVP 0.3 · Read-only market data")
+MAX_RISK_PER_SPREAD = load_max_risk_per_spread()
+st.caption(f"Candidate risk filter: maximum estimated loss ${MAX_RISK_PER_SPREAD:,.0f} per spread · research filter only")
 
 with st.sidebar:
     st.header("Market data")
@@ -115,6 +118,7 @@ def render_chain_panel(raw_chain: pd.DataFrame, source_label: str, current_spot:
                 market_snapshot,
                 current_spot,
                 expected_expiration=pd.Timestamp.now(tz="America/New_York").date().isoformat(),
+                max_risk_per_spread=MAX_RISK_PER_SPREAD,
             )
             st.markdown("**Neutral setup evaluation**")
         else:

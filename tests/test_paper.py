@@ -28,6 +28,8 @@ def test_manual_paper_trade_records_candidate_and_actual_entry_credit():
     assert trade["estimated_max_loss"] == 700
     assert trade["realized_pnl"] is None
     assert trade["paper_fill_source"] == "MANUAL PAPER-ACCOUNT ENTRY"
+    with pytest.raises(ValueError, match="exceeds the configured"):
+        create_paper_trade(_candidate(), entry_credit=1.0, contracts=2, max_risk=500)
 
 
 def test_close_paper_trade_calculates_realized_pnl_after_fees():

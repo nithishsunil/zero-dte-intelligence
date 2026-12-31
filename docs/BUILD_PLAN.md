@@ -20,7 +20,9 @@
 
 ## Milestone 4 — evidence
 - Point-in-time replay, bid/ask-aware fills, walk-forward tests.
-- Paper tracking and regime-segmented performance reports.
+- Manual paper tracking with actual entry/exit fills, fees, CSV persistence, and the configured per-position risk cap.
+- Broker paper-account order entry remains manual; no broker execution credentials or order endpoints are added.
+- Regime-segmented paper performance reports after sufficient completed paper trades.
 
 ## Non-goals for the MVP
 No ScanGrok code, no equity universe scanner, no AI black-box final filter, no broker credentials, no live execution, and no microservices.

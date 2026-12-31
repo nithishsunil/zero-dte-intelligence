@@ -281,10 +281,18 @@ if trade_file is not None:
         k3.metric("Win rate", f"{stats['win_rate']:.1%}" if stats["win_rate"] is not None else "N/A")
         pf = stats["profit_factor"]
         k4.metric("Profit factor", "∞" if pf == float("inf") else (f"{pf:.2f}" if pf is not None else "N/A"))
+        r1, r2, r3 = st.columns(3)
+        total_risk = stats["total_reported_risk"]
+        risk_return = stats["return_on_reported_risk"]
+        drawdown = stats["max_realized_drawdown"]
+        r1.metric("Total reported risk", f"${total_risk:,.2f}" if total_risk is not None else "N/A")
+        r2.metric("P&L / reported risk", f"{risk_return:.1%}" if risk_return is not None else "N/A")
+        r3.metric("Max realized drawdown", f"${drawdown:,.2f}" if drawdown is not None else "N/A")
+        st.caption("Reported-risk return = net realized P&L ÷ sum of positive per-trade risk values. Drawdown is calculated in close-time order. Neither is a portfolio-level risk or capital return measure.")
         breakdown = trade_type_breakdown(trades)
         if not breakdown.empty:
             st.markdown("**Performance by strategy type**")
-            st.caption("Includes win rate, profit factor and average reported risk. Historical results are descriptive, not predictive.")
+            st.caption("Includes win rate, profit factor, total reported risk and P&L per reported risk. Small samples and exported risk fields may not represent actual portfolio exposure.")
             st.dataframe(breakdown, use_container_width=True, hide_index=True)
         if "openDate" in trades and trades["openDate"].notna().any():
             daily = trades.dropna(subset=["openDate"]).copy()

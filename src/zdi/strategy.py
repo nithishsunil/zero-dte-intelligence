@@ -588,7 +588,7 @@ def evaluate_long_options(
     candidates: list[dict[str, Any]] = []
     for _, row in data.iterrows():
         debit = float(row["ask"])
-        premium_risk = debit * multiplier * contracts
+        premium_risk = round(debit * multiplier * contracts, 2)
         if premium_risk > risk_cap:
             continue
         strike = float(row["strike"])

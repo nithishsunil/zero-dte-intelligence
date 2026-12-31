@@ -17,7 +17,12 @@ from zdi.analytics import (
     trade_type_breakdown,
 )
 from zdi.ingestion import normalize_chain, normalize_trade_log
-from zdi.public_data import PublicAPIError, PublicMarketDataClient, load_public_credentials
+from zdi.public_data import (
+    PublicAPIError,
+    PublicMarketDataClient,
+    choose_expiration,
+    load_public_credentials,
+)
 from zdi.strategy import evaluate_neutral_structures, evaluate_vertical_spreads
 
 st.set_page_config(page_title="ZeroDTE Intelligence", page_icon="📈", layout="wide")
@@ -187,7 +192,13 @@ if use_public:
             if not expirations:
                 st.warning("Public returned no SPX expirations for this account.")
             else:
-                expiry = st.selectbox("SPX expiration", expirations)
+                try:
+                    market_date = pd.Timestamp.now(tz="America/New_York").date()
+                    expiry = choose_expiration(expirations, market_date)
+                    st.info(f"0DTE mode · SPX expiration: {expiry} (New York market date)")
+                except ValueError as exc:
+                    expiry = None
+                    st.warning(str(exc))
 
                 @st.fragment(run_every="60s")
                 def live_chain_snapshot(selected_expiry):
@@ -236,7 +247,8 @@ if use_public:
                     except (PublicAPIError, ValueError, TypeError, KeyError) as exc:
                         st.warning(f"Automatic SPX chain refresh unavailable: {exc}")
 
-                live_chain_snapshot(expiry)
+                if expiry is not None:
+                    live_chain_snapshot(expiry)
         except PublicAPIError as exc:
             st.error(str(exc))
         except (ValueError, TypeError, KeyError) as exc:

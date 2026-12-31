@@ -14,6 +14,23 @@ def test_trade_summary_metrics():
     assert result["profit_factor"] == pytest.approx(125 / 75)
 
 
+def test_trade_type_breakdown_reports_win_rate_profit_factor_and_risk():
+    from zdi.analytics import trade_type_breakdown
+
+    trades = normalize_trade_log(pd.DataFrame({
+        "type": ["shortputspread", "shortputspread", "longput"],
+        "pnl": [150, -50, 200],
+        "risk": [350, 500, 1200],
+    }))
+    result = trade_type_breakdown(trades).set_index("type")
+    assert result.loc["shortputspread", "trades"] == 2
+    assert result.loc["shortputspread", "wins"] == 1
+    assert result.loc["shortputspread", "win_rate"] == 0.5
+    assert result.loc["shortputspread", "profit_factor"] == pytest.approx(3.0)
+    assert result.loc["shortputspread", "average_risk"] == 425
+    assert result.loc["longput", "profit_factor"] == float("inf")
+
+
 def test_chain_gex_is_convention_proxy():
     frame = pd.DataFrame({
         "symbol": ["SPX", "SPX"], "expiration": ["2026-12-29"] * 2,

@@ -67,6 +67,9 @@ def build_order_payload(
         )
 
     expiry_date = date.fromisoformat(expected_expiration)
+    candidate_expiry = candidate.get("expiration")
+    if candidate_expiry and str(candidate_expiry) != expected_expiration:
+        raise AlpacaExecutionError("Candidate expiry metadata does not match the scan expiry.")
     raw_legs: list[dict[str, str]] = []
     is_long = strategy_key in {"long_call", "long_put"}
 
@@ -132,6 +135,12 @@ def build_order_payload(
             for detail in details:
                 if _option_type_from_symbol(str(detail["symbol"])) != str(detail["option_type"]).lower():
                     raise AlpacaExecutionError("Neutral leg metadata does not match its option symbol.")
+            for option_type in ("put", "call"):
+                typed = [d for d in details if str(d.get("option_type")).lower() == option_type]
+                if sum(str(d.get("action")).upper() == "BUY" for d in typed) != 1 or sum(
+                    str(d.get("action")).upper() == "SELL" for d in typed
+                ) != 1:
+                    raise AlpacaExecutionError("Each neutral option type must have one long and one short leg.")
             short_put = next(d for d in details if str(d.get("option_type")).lower() == "put" and str(d.get("action")).upper() == "SELL")
             long_put = next(d for d in details if str(d.get("option_type")).lower() == "put" and str(d.get("action")).upper() == "BUY")
             short_call = next(d for d in details if str(d.get("option_type")).lower() == "call" and str(d.get("action")).upper() == "SELL")
@@ -293,6 +302,10 @@ def execute_qualifying_candidates(
     now = now_et or datetime.now(NEW_YORK)
     if now.tzinfo is None:
         now = now.replace(tzinfo=NEW_YORK)
+    else:
+        now = now.astimezone(NEW_YORK)
+    if expected_expiration != now.date().isoformat():
+        return {"status": "BLOCKED", "reason": "Scan expiry is not the current New York trading date.", "orders": []}
     if not (time(9, 45) <= now.timetz().replace(tzinfo=None) < time(14, 30)):
         return {"status": "BLOCKED", "reason": "Outside the 09:45–14:30 America/New_York entry window.", "orders": []}
     if spot_quote_age_seconds is None or spot_quote_age_seconds > 120:

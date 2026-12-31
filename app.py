@@ -23,8 +23,8 @@ from zdi.public_data import (
     choose_expiration,
     load_public_credentials,
 )
-from zdi.strategy import evaluate_neutral_structures, evaluate_vertical_spreads
 from zdi.risk_settings import load_max_risk_per_spread
+from zdi.strategy import evaluate_neutral_structures, evaluate_vertical_spreads
 
 st.set_page_config(page_title="ZeroDTE Intelligence", page_icon="📈", layout="wide")
 st.title("ZeroDTE Intelligence")

@@ -1,4 +1,3 @@
-# ruff: noqa: I001
 """One-command read-only smoke test for the Public.com SPX options feed.
 
 Run from the repository root after configuring auth.properties:

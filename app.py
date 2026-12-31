@@ -422,14 +422,14 @@ def render_paper_journal() -> None:
             + " dollars. Verify every option symbol, side, quantity and expiry in the paper broker before submitting."
         )
         e1, e2, e3 = st.columns(3)
-        entry_credit = e1.number_input("Actual entry credit (points)", min_value=0.0, value=0.0, step=0.05, format="%.2f")
+        entry_credit = e1.number_input("Actual entry credit (points)", min_value=0.0, value=0.0, step=0.05, format="%.2f", key=f"paper_entry_credit_{candidate_index}")
         per_contract_risk = float(selected.get("max_loss", 0)) / max(int(selected.get("contracts", 1) or 1), 1)
         max_paper_contracts = max(1, min(100, int(MAX_RISK_PER_SPREAD // per_contract_risk))) if per_contract_risk > 0 else 1
-        entry_contracts = e2.number_input("Contracts filled", min_value=1, max_value=max_paper_contracts, value=1, step=1)
+        entry_contracts = e2.number_input("Contracts filled", min_value=1, max_value=max_paper_contracts, value=1, step=1, key=f"paper_contracts_{candidate_index}")
         e2.caption(f"Quantity capped by ${MAX_RISK_PER_SPREAD:,.0f} estimated risk per position.")
-        entry_fees = e3.number_input("Entry fees ($)", min_value=0.0, value=0.0, step=0.10)
+        entry_fees = e3.number_input("Entry fees ($)", min_value=0.0, value=0.0, step=0.10, key=f"paper_entry_fees_{candidate_index}")
         paper_account_confirmed = st.checkbox("I confirm the broker account is PAPER/SIMULATION, not live.")
-        entry_confirmed = st.checkbox("I verified every leg, same-day expiry, quantity and actual fill in the paper simulator.")
+        entry_confirmed = st.checkbox("I verified every leg, same-day expiry, quantity and actual fill in the paper simulator.", key=f"paper_entry_confirmed_{candidate_index}")
         if st.button("Record paper entry", type="primary", disabled=entry_credit <= 0 or not entry_confirmed or not paper_account_confirmed):
             try:
                 trade = create_paper_trade(

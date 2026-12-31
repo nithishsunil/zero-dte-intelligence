@@ -113,3 +113,48 @@ def test_neutral_structures_reject_non_today_expiration_when_required():
     )
     assert result["status"] == "WAIT"
     assert "same-day expiration" in result["reason"]
+
+def test_vertical_candidates_include_entry_window_risk_ratios_and_quote_evidence():
+    chain = _chain()
+    chain["quote_age_seconds"] = [8, 10, 12, 14, 16]
+    chain["spread_pct"] = [0.02] * len(chain)
+    chain["bid_timestamp"] = ["2026-12-29T15:00:00Z"] * len(chain)
+    chain["ask_timestamp"] = ["2026-12-29T15:00:01Z"] * len(chain)
+    result = evaluate_vertical_spreads(
+        chain,
+        {"regime": "BULLISH"},
+        7000,
+        spot_quote_age_seconds=20,
+    )
+    assert result["status"] == "CANDIDATES"
+    candidates = result["candidates"]
+    assert candidates
+    assert [item["ranking_score"] for item in candidates] == sorted(
+        [item["ranking_score"] for item in candidates], reverse=True
+    )
+    best = candidates[0]
+    assert best["profit_to_risk_ratio"] == best["max_profit"] / best["max_loss"]
+    assert best["risk_to_reward"] == best["max_loss"] / best["max_profit"]
+    assert best["spx_spot"] == 7000
+    assert best["short_distance_points"] > 0
+    assert best["quote_age_seconds"] is not None
+    assert best["spot_quote_age_seconds"] == 20
+    assert best["quote_timestamp_oldest"] is not None
+    assert best["entry_window_et"] == "09:45-14:30"
+    assert best["latest_entry_et"] == "14:30"
+    assert "confirm SPX" in best["entry_trigger"]
+    assert "composite score" in best["ranking_reason"].lower()
+
+
+def test_vertical_ranking_uses_freshness_and_payoff_quality():
+    chain = _chain()
+    chain["quote_age_seconds"] = [10, 10, 10, 10, 10]
+    chain["spread_pct"] = [0.02] * len(chain)
+    fresh = evaluate_vertical_spreads(
+        chain, {"regime": "BULLISH"}, 7000, spot_quote_age_seconds=10
+    )
+    stale = evaluate_vertical_spreads(
+        chain, {"regime": "BULLISH"}, 7000, spot_quote_age_seconds=110
+    )
+    assert fresh["status"] == stale["status"] == "CANDIDATES"
+    assert fresh["candidates"][0]["ranking_score"] > stale["candidates"][0]["ranking_score"]

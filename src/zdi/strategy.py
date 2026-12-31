@@ -21,6 +21,7 @@ def evaluate_vertical_spreads(
     max_risk_per_spread: float | None = None,
     contracts: int = 1,
     multiplier: int = 100,
+    expected_expiration: str | None = None,
 ) -> dict[str, Any]:
     """Return conservative defined-risk credit-spread candidates or WAIT.
 
@@ -48,8 +49,16 @@ def evaluate_vertical_spreads(
     data = chain.copy()
     for col in ("strike", "bid", "ask", "delta"):
         data[col] = pd.to_numeric(data[col], errors="coerce")
-    data["expiration"] = data["expiration"].astype("string").str.strip()
-    data = data.loc[data["expiration"].notna() & data["expiration"].ne("")].copy()
+    data["expiration"] = pd.to_datetime(data["expiration"], errors="coerce", utc=True).dt.strftime("%Y-%m-%d")
+    data = data.loc[data["expiration"].notna()].copy()
+    if expected_expiration is not None:
+        data = data.loc[data["expiration"].eq(expected_expiration)].copy()
+        if data.empty:
+            return {
+                "status": "WAIT",
+                "reason": f"No contracts match required same-day expiration {expected_expiration}.",
+                "candidates": [],
+            }
     data = data.loc[
         data["quote_valid"].fillna(False)
         & data["quote_fresh"].fillna(False)
@@ -170,6 +179,7 @@ def evaluate_neutral_structures(
     max_risk_per_spread: float | None = None,
     contracts: int = 1,
     multiplier: int = 100,
+    expected_expiration: str | None = None,
 ) -> dict[str, Any]:
     """Evaluate defined-risk iron condor and iron butterfly candidates."""
     required = {
@@ -188,8 +198,16 @@ def evaluate_neutral_structures(
     data = chain.copy()
     for col in ("strike", "bid", "ask", "delta"):
         data[col] = pd.to_numeric(data[col], errors="coerce")
-    data["expiration"] = data["expiration"].astype("string").str.strip()
-    data = data.loc[data["expiration"].notna() & data["expiration"].ne("")].copy()
+    data["expiration"] = pd.to_datetime(data["expiration"], errors="coerce", utc=True).dt.strftime("%Y-%m-%d")
+    data = data.loc[data["expiration"].notna()].copy()
+    if expected_expiration is not None:
+        data = data.loc[data["expiration"].eq(expected_expiration)].copy()
+        if data.empty:
+            return {
+                "status": "WAIT",
+                "reason": f"No contracts match required same-day expiration {expected_expiration}.",
+                "candidates": [],
+            }
     data = data.loc[
         data["quote_valid"].fillna(False)
         & data["quote_fresh"].fillna(False)

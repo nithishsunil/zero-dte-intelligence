@@ -3,12 +3,18 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import time
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
 
+from zdi.alpaca_execution import (
+    AlpacaExecutionError,
+    AlpacaPaperClient,
+    execute_qualifying_candidates,
+)
 from zdi.analytics import (
     analyze_intraday_market,
     assess_market_readiness,
@@ -105,7 +111,7 @@ def _safe(value: Any) -> Any:
     return value.item() if hasattr(value, "item") else value
 
 
-def write_report(out: Path, expiry: str, quote: dict[str, Any], market: dict[str, Any], readiness: dict[str, Any], limits: dict[str, float], results: dict[str, dict[str, Any]], samples: pd.DataFrame, bars: pd.DataFrame, chain: pd.DataFrame) -> None:
+def write_report(out: Path, expiry: str, quote: dict[str, Any], market: dict[str, Any], readiness: dict[str, Any], limits: dict[str, float], results: dict[str, dict[str, Any]], execution_result: dict[str, Any], samples: pd.DataFrame, bars: pd.DataFrame, chain: pd.DataFrame) -> None:
     out.mkdir(parents=True, exist_ok=True)
     candidates = [c for result in results.values() for c in result.get("candidates", [])]
     report = {
@@ -113,8 +119,8 @@ def write_report(out: Path, expiry: str, quote: dict[str, Any], market: dict[str
         "symbol": "SPX", "expiration": expiry, "spot_quote": quote,
         "market": market, "readiness": readiness, "risk_limits": limits,
         "strategy_results": results, "candidate_count": len(candidates),
-        "execution": "READ_ONLY_NO_ORDERS",
-        "disclaimer": "Research only. Scores are heuristics, not probabilities. No orders submitted.",
+        "execution": execution_result,
+        "disclaimer": "Paper-only execution. Scores are heuristics, not probabilities. No live orders are possible from this runner.",
     }
     (out / "strategy_scan.json").write_text(json.dumps(_safe(report), indent=2, default=str), encoding="utf-8")
     samples.to_csv(out / "spot_samples.csv", index=False)
@@ -142,7 +148,10 @@ def write_report(out: Path, expiry: str, quote: dict[str, Any], market: dict[str
             lines.append("- Rank " + str(c.get("rank", "—")) + " · " + str(c.get("strategy")) + " · score " + str(c.get("ranking_score", "—")) + " · max risk $" + format(float(risk), ",.2f"))
         lines.append("")
     lines += ["## Risk limits", ""] + ["- " + k + ": $" + format(v, ",.0f") for k, v in limits.items()]
-    lines += ["", "Public.com read-only. No orders submitted."]
+    lines += ["", "## Alpaca Paper execution", "", "- Status: " + str(execution_result.get("status")), "- Reason: " + str(execution_result.get("reason", ""))]
+    for order in execution_result.get("orders", []):
+        lines.append("- " + str(order.get("strategy")) + ": " + str(order.get("status")) + " · order " + str(order.get("order_id", "—")) + " · " + str(order.get("client_order_id", "")))
+    lines += ["", "Public.com is read-only. Order routing is pinned to Alpaca Paper; no live endpoint is configured."]
     (out / "strategy_scan.md").write_text("\n".join(lines), encoding="utf-8")
 
 
@@ -183,13 +192,32 @@ def main() -> int:
                     results[name] = {"status": "SUPPRESSED", "reason": "Not eligible in " + str(market["regime"]) + " regime.", "candidate_count": 0, "candidates": []}
         else:
             results = {name: {"status": "WAIT", "reason": str(readiness["reason"]), "candidate_count": 0, "candidates": []} for name in all_names}
+        alpaca_key = os.getenv("AL_PAPER_KEY", "").strip()
+        alpaca_secret = os.getenv("AL_PAPER_SECRET", "").strip()
+        if not alpaca_key or not alpaca_secret:
+            execution_result = {"status": "BLOCKED", "reason": "AL_PAPER_KEY and AL_PAPER_SECRET are required; no order was submitted.", "orders": []}
+        else:
+            alpaca = AlpacaPaperClient(alpaca_key, alpaca_secret)
+            try:
+                execution_result = execute_qualifying_candidates(
+                    results, alpaca, expiry, limits, spot_quote_age_seconds=spot_age,
+                    min_score=float(os.getenv("ZDI_MIN_AUTO_ORDER_SCORE", "70")),
+                    max_orders_per_scan=int(os.getenv("ZDI_MAX_ORDERS_PER_SCAN", "1")),
+                    max_orders_per_day=int(os.getenv("ZDI_MAX_ORDERS_PER_DAY", "1")),
+                    max_contracts=int(os.getenv("ZDI_MAX_CONTRACTS_PER_ORDER", "1")),
+                )
+            except (AlpacaExecutionError, ValueError, TypeError) as exc:
+                execution_result = {"status": "BLOCKED", "reason": str(exc), "orders": []}
+            finally:
+                alpaca.close()
         out = Path(args.output_dir)
-        write_report(out, expiry, quote, market, readiness, limits, results, samples, bars, chain)
+        write_report(out, expiry, quote, market, readiness, limits, results, execution_result, samples, bars, chain)
         print("ZDI FULL STRATEGY SCAN COMPLETE · regime " + str(market["regime"]) + " · readiness " + str(readiness["status"]))
         for name, result in results.items():
             print(name + ": " + result["status"] + " (" + str(result.get("candidate_count", 0)) + ")")
-        print("Report: " + str(out) + " · No orders submitted.")
-        return 0
+        print("Alpaca Paper execution: " + str(execution_result.get("status")) + " · " + str(execution_result.get("reason", "")))
+        print("Report: " + str(out))
+        return 0 if execution_result.get("status") != "BLOCKED" else 1
     except (PublicAPIError, ValueError, TypeError, KeyError) as exc:
         print("FAIL: " + str(exc))
         return 1

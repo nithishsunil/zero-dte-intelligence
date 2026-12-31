@@ -16,7 +16,7 @@ import httpx
 
 PAPER_API_URL = "https://paper-api.alpaca.markets"
 NEW_YORK = ZoneInfo("America/New_York")
-SPXW_SYMBOL = re.compile(r"^SPXW(\\d{6})[CP]\\d{8}$")
+SPXW_SYMBOL = re.compile(r"^SPXW(\\d{6})([CP])\\d{8}$")
 
 
 class AlpacaExecutionError(RuntimeError):
@@ -40,7 +40,7 @@ def _option_type_from_symbol(symbol: str) -> str:
     match = SPXW_SYMBOL.fullmatch(symbol)
     if not match:
         raise AlpacaExecutionError(f"Invalid SPXW option symbol: {symbol}")
-    return "call" if "C" in symbol[-9:-8] else "put"
+    return "call" if match.group(2) == "C" else "put"
 
 
 def _order_identity(strategy: str, expiry: str, legs: list[dict[str, str]]) -> str:
@@ -126,8 +126,12 @@ def build_order_payload(
                 leg["side"] == "sell" for leg in raw_legs
             ) != 2:
                 raise AlpacaExecutionError("Iron condor/butterfly must have two long and two short legs.")
-            if {str(d.get("option_type", "")).lower() for d in details} != {"call", "put"}:
-                raise AlpacaExecutionError("Neutral strategy must include both call and put legs.")
+            option_types = [str(detail.get("option_type", "")).lower() for detail in details]
+            if option_types.count("put") != 2 or option_types.count("call") != 2:
+                raise AlpacaExecutionError("Neutral strategy must have exactly two puts and two calls.")
+            for detail in details:
+                if _option_type_from_symbol(str(detail["symbol"])) != str(detail["option_type"]).lower():
+                    raise AlpacaExecutionError("Neutral leg metadata does not match its option symbol.")
             short_put = next(d for d in details if str(d.get("option_type")).lower() == "put" and str(d.get("action")).upper() == "SELL")
             long_put = next(d for d in details if str(d.get("option_type")).lower() == "put" and str(d.get("action")).upper() == "BUY")
             short_call = next(d for d in details if str(d.get("option_type")).lower() == "call" and str(d.get("action")).upper() == "SELL")
@@ -136,6 +140,8 @@ def build_order_payload(
                 raise AlpacaExecutionError("Neutral strategy protective wings must be outside the short strikes.")
             if strategy_key == "iron_butterfly" and float(short_put["strike"]) != float(short_call["strike"]):
                 raise AlpacaExecutionError("Short iron butterfly requires the put and call shorts at one center strike.")
+            if strategy_key == "iron_condor" and float(short_put["strike"]) >= float(short_call["strike"]):
+                raise AlpacaExecutionError("Iron condor short put must be below the short call.");
         else:
             raise AlpacaExecutionError(f"Unsupported strategy for automated execution: {strategy_key}")
 
@@ -260,7 +266,7 @@ def _contains_spx_order(order: dict[str, Any]) -> bool:
         return True
     return any(
         _is_spx_option(str(leg.get("symbol", "")))
-        for leg in order.get("legs", [])
+        for leg in (order.get("legs") or [])
         if isinstance(leg, dict)
     )
 

@@ -6,12 +6,12 @@ on:
       sample_minutes:
         description: "Fresh SPX sampling minutes (minimum 20)"
         required: true
-        default: "20"
+        default: 20
         type: number
       sample_interval_seconds:
         description: "Seconds between Public spot polls"
         required: true
-        default: "60"
+        default: 60
         type: number
 
 permissions:

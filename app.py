@@ -26,7 +26,11 @@ from zdi.public_data import (
     load_public_credentials,
 )
 from zdi.risk_settings import load_strategy_risk_limits
-from zdi.strategy import evaluate_long_options, evaluate_neutral_structures, evaluate_vertical_spreads
+from zdi.strategy import (
+    evaluate_long_options,
+    evaluate_neutral_structures,
+    evaluate_vertical_spreads,
+)
 
 st.set_page_config(page_title="ZeroDTE Intelligence", page_icon="📈", layout="wide")
 st.title("ZeroDTE Intelligence")

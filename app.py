@@ -156,30 +156,40 @@ def render_chain_panel(raw_chain: pd.DataFrame, source_label: str, current_spot:
             st.success(f"{setup['candidate_count']} defined-risk candidate(s) passed the current filters.")
             best = setup["candidates"][0]
             st.subheader("Best-ranked candidate · research review only")
-            st.markdown(
-                f"**{best['strategy']}** · Rank 1 · Composite score "
-                f"**{best.get('ranking_score', 0):.1f}/100**"
-            )
-            k1, k2, k3, k4, k5 = st.columns(5)
-            k1.metric("SPX spot", f"{best.get('spx_spot', current_spot):,.2f}")
-            k2.metric("Short strike", f"{best['short_strike']:,.0f}")
-            k3.metric("Credit / spread", f"${best['estimated_credit']:.2f} / "
-                      f"{best['width_points']:g} pts")
-            k4.metric("Max profit / loss", f"${best['max_profit']:.0f} / "
-                      f"${best['max_loss']:.0f}")
-            k5.metric("Profit / risk", f"{best.get('profit_to_risk_ratio', 0):.2f}")
-            st.caption(
-                f"Short strike distance: {best.get('short_distance_points', 0):.2f} pts "
-                f"({best.get('short_distance_pct', 0):.2%}) · "
-                f"oldest leg quote: {best.get('quote_age_seconds'):.1f}s"
-                if best.get("quote_age_seconds") is not None
-                else "Oldest leg quote age is unavailable."
-            )
-            st.info(best.get("ranking_reason", "Composite ranking details unavailable."))
-            st.markdown("**Entry window:** 09:45–14:30 America/New_York · "
-                        "**Latest entry:** 14:30 ET · **Time exit reference:** 16:00 ET")
-            st.warning(best.get("entry_trigger", best.get("entry_condition", "")))
-            st.caption(best.get("invalidation", ""))
+            if "short_strike" in best:
+                st.markdown(
+                    f"**{best['strategy']}** · Rank 1 · Composite score "
+                    f"**{best.get('ranking_score', 0):.1f}/100**"
+                )
+                k1, k2, k3, k4, k5 = st.columns(5)
+                k1.metric("SPX spot", f"{best.get('spx_spot', current_spot):,.2f}")
+                k2.metric("Short strike", f"{best['short_strike']:,.0f}")
+                k3.metric("Credit / spread", f"${best['estimated_credit']:.2f} / "
+                          f"{best['width_points']:g} pts")
+                k4.metric("Max profit / loss", f"${best['max_profit']:.0f} / "
+                          f"${best['max_loss']:.0f}")
+                k5.metric("Profit / risk", f"{best.get('profit_to_risk_ratio', 0):.2f}")
+                st.caption(
+                    f"Short strike distance: {best.get('short_distance_points', 0):.2f} pts "
+                    f"({best.get('short_distance_pct', 0):.2%}) · "
+                    f"oldest leg quote: {best.get('quote_age_seconds'):.1f}s"
+                    if best.get("quote_age_seconds") is not None
+                    else "Oldest leg quote age is unavailable."
+                )
+                st.info(best.get("ranking_reason", "Composite ranking details unavailable."))
+                st.markdown("**Entry window:** 09:45–14:30 America/New_York · "
+                            "**Latest entry:** 14:30 ET · **Time exit reference:** 16:00 ET")
+                st.warning(best.get("entry_trigger", best.get("entry_condition", "")))
+                st.caption(best.get("invalidation", ""))
+            else:
+                st.markdown(f"**{best['strategy']}** · Rank 1 · Neutral regime")
+                k1, k2, k3 = st.columns(3)
+                k1.metric("SPX spot", f"{current_spot:,.2f}")
+                k2.metric("Estimated credit", f"${best['estimated_credit']:.2f}")
+                k3.metric("Max profit / loss", f"${best['max_profit']:.0f} / "
+                          f"${best['max_loss']:.0f}")
+                st.warning(best.get("entry_condition", "Refresh and verify all four legs before any manual paper entry."))
+                st.caption(best.get("invalidation", ""))
             st.download_button(
                 "Download ranked candidates CSV",
                 data=pd.DataFrame(setup["candidates"]).to_csv(index=False).encode("utf-8"),

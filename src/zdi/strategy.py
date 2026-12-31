@@ -533,3 +533,112 @@ def evaluate_neutral_structures(
             "Research candidates only; no order is submitted.",
         ],
     }
+
+def evaluate_long_options(
+    chain: pd.DataFrame,
+    market: dict[str, Any],
+    spot: float,
+    *,
+    max_risk_per_call: float | None = None,
+    max_risk_per_put: float | None = None,
+    contracts: int = 1,
+    multiplier: int = 100,
+    expected_expiration: str | None = None,
+    spot_quote_age_seconds: float | None = None,
+    min_abs_delta: float = 0.30,
+    max_abs_delta: float = 0.70,
+    target_abs_delta: float = 0.50,
+) -> dict[str, Any]:
+    """Rank outright long calls/puts as debit candidates; never creates short legs."""
+    required = {"strike", "option_type", "bid", "ask", "delta", "expiration", "quote_valid", "quote_fresh", "liquid_enough"}
+    missing = sorted(required - set(chain.columns))
+    if missing:
+        return {"status": "WAIT", "reason": "Missing chain fields: " + ", ".join(missing), "candidates": []}
+    if spot <= 0 or contracts < 1 or multiplier < 1:
+        return {"status": "WAIT", "reason": "Positive spot and valid contract sizing are required.", "candidates": []}
+    regime = str(market.get("regime", "")).upper()
+    if regime not in {"BULLISH", "BEARISH"}:
+        return {"status": "WAIT", "reason": "Long calls/puts require a confirmed bullish/bearish regime; neutral/mixed is not eligible.", "candidates": []}
+    side = "call" if regime == "BULLISH" else "put"
+    strategy = "LONG CALL" if side == "call" else "LONG PUT"
+    risk_cap = max_risk_per_call if side == "call" else max_risk_per_put
+    if risk_cap is None or not pd.notna(risk_cap) or risk_cap <= 0:
+        return {"status": "WAIT", "reason": "A positive per-strategy premium-risk cap is required.", "candidates": []}
+    data = chain.copy()
+    for col in ("strike", "bid", "ask", "delta"):
+        data[col] = pd.to_numeric(data[col], errors="coerce")
+    data["expiration"] = pd.to_datetime(data["expiration"], errors="coerce", utc=True).dt.strftime("%Y-%m-%d")
+    data = data.loc[data["expiration"].notna()].copy()
+    if expected_expiration is not None:
+        data = data.loc[data["expiration"].eq(expected_expiration)].copy()
+        if data.empty:
+            return {"status": "WAIT", "reason": "No contracts match required same-day expiration " + expected_expiration + ".", "candidates": []}
+    data = data.loc[
+        data["option_type"].eq(side) & data["quote_valid"].fillna(False)
+        & data["quote_fresh"].fillna(False) & data["liquid_enough"].fillna(False)
+        & data["bid"].ge(0) & data["ask"].gt(0) & data["ask"].ge(data["bid"])
+        & data["delta"].notna()
+    ].copy()
+    data["abs_delta"] = data["delta"].abs()
+    data = data.loc[data["abs_delta"].between(min_abs_delta, max_abs_delta)].copy()
+    if data.empty:
+        return {"status": "WAIT", "reason": "No fresh, valid, liquid " + side + " quotes meet the delta range.", "candidates": []}
+    now_et = pd.Timestamp.now(tz="America/New_York")
+    window_open = now_et.normalize() + pd.Timedelta(hours=9, minutes=45) <= now_et < now_et.normalize() + pd.Timedelta(hours=14, minutes=30)
+    candidates: list[dict[str, Any]] = []
+    for _, row in data.iterrows():
+        debit = float(row["ask"])
+        premium_risk = debit * multiplier * contracts
+        if premium_risk > risk_cap:
+            continue
+        strike = float(row["strike"])
+        distance = abs(strike - spot)
+        distance_pct = distance / spot
+        age_raw = pd.to_numeric(row.get("quote_age_seconds"), errors="coerce")
+        quote_age = float(age_raw) if pd.notna(age_raw) else None
+        spread_raw = pd.to_numeric(row.get("spread_pct"), errors="coerce")
+        spread_pct = float(spread_raw) if pd.notna(spread_raw) else None
+        signed_target = target_abs_delta if side == "call" else -target_abs_delta
+        delta_score = max(0.0, 100.0 * (1.0 - abs(float(row["delta"]) - signed_target) / 0.40))
+        atm_score = max(0.0, 100.0 * (1.0 - distance_pct / 0.015))
+        freshness_score = max(0.0, 100.0 * (1.0 - quote_age / 120.0)) if quote_age is not None else 0.0
+        spread_score = max(0.0, 100.0 * (1.0 - spread_pct / 0.10)) if spread_pct is not None else 0.0
+        risk_score = max(0.0, 100.0 * (1.0 - abs(premium_risk / risk_cap - 0.60) / 0.60))
+        score = delta_score * 0.30 + atm_score * 0.20 + freshness_score * 0.20 + spread_score * 0.15 + risk_score * 0.15
+        times = pd.to_datetime([row.get("bid_timestamp"), row.get("ask_timestamp")], errors="coerce", utc=True)
+        valid_times = [stamp for stamp in times if not pd.isna(stamp)]
+        iv_raw = pd.to_numeric(row.get("iv"), errors="coerce")
+        breakeven = strike + debit if side == "call" else strike - debit
+        candidates.append({
+            "strategy": strategy, "direction": regime, "option_symbol": str(row.get("symbol", "")),
+            "option_type": side, "strike": strike, "expiration": str(row["expiration"]),
+            "bid": float(row["bid"]), "ask": debit, "estimated_debit": debit,
+            "premium_risk": premium_risk, "max_loss": premium_risk,
+            "max_profit": None if side == "call" else max(0.0, strike - debit) * multiplier * contracts,
+            "max_profit_description": "Theoretically unlimited" if side == "call" else "Capped at strike value if SPX settles at zero; excludes fees",
+            "breakeven": breakeven, "contracts": contracts, "multiplier": multiplier,
+            "delta": float(row["delta"]), "iv": float(iv_raw) if pd.notna(iv_raw) else None,
+            "spx_spot": float(spot), "distance_points": distance, "distance_pct": distance_pct,
+            "quote_age_seconds": quote_age,
+            "quote_timestamp_oldest": min(valid_times).isoformat() if len(valid_times) == 2 else None,
+            "spot_quote_age_seconds": spot_quote_age_seconds, "risk_cap": float(risk_cap),
+            "risk_cap_passed": premium_risk <= risk_cap, "ranking_score": round(score, 2),
+            "ranking_components": {"delta_fit": delta_score, "atm_proximity": atm_score, "quote_freshness": freshness_score, "spread_quality": spread_score, "risk_budget_fit": risk_score},
+            "ranking_reason": "Composite " + format(score, ".1f") + "/100: delta fit " + format(delta_score, ".0f") + ", ATM proximity " + format(atm_score, ".0f") + ", quote freshness " + format(freshness_score, ".0f") + ", spread quality " + format(spread_score, ".0f") + ", risk-budget fit " + format(risk_score, ".0f") + ".",
+            "evaluated_at_et": now_et.isoformat(), "entry_window_et": "09:45-14:30",
+            "entry_window_status": "OPEN" if window_open else "CLOSED", "entry_eligible_now": window_open,
+            "time_exit_reference_et": "16:00", "research_only": True, "paper_journal_supported": False,
+            "entry_condition": "Research only: refresh option and SPX quotes during 09:45-14:30 ET; confirm the sampled " + regime + " regime remains intact, recheck ask debit and total premium risk against the configured cap, and independently review liquidity. No entry is automatic.",
+        })
+    if not candidates:
+        return {"status": "WAIT", "reason": strategy + " candidates exceeded the configured total premium-risk cap of " + format(risk_cap, ",.0f") + ".", "candidates": []}
+    candidates.sort(key=lambda item: (-item["ranking_score"], item["premium_risk"], item["distance_points"]))
+    for rank, item in enumerate(candidates, start=1):
+        item["rank"] = rank
+        item["ranking_reason"] = "Rank " + str(rank) + " of " + str(len(candidates)) + ". " + item["ranking_reason"]
+    return {
+        "status": "CANDIDATES", "regime": regime, "candidate_count": len(candidates),
+        "candidates": candidates[:5],
+        "reason": strategy + " candidates passed exact-expiry, quote, liquidity, delta and risk gates. Ask is the conservative debit estimate; fees, slippage and fills are not modeled. Scores are heuristics, not probabilities.",
+        "guardrails": ["Long options only; no short legs.", "Maximum loss is premium paid plus fees.", "Call profit is theoretically unlimited; put profit is capped.", "Research-only; no order is submitted.", "Not supported by the credit-based paper journal."],
+    }

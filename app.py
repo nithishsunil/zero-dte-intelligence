@@ -39,6 +39,7 @@ with st.sidebar:
     use_public = st.checkbox("Connect to Public.com SPX chain", value=False)
     if not use_public:
         st.session_state["latest_candidates"] = []
+        st.session_state["latest_candidate_context"] = {}
     st.caption("Local: auth.properties · GitHub Actions: repository secrets.")
     st.divider()
     st.header("Upload data")
@@ -50,6 +51,7 @@ with st.sidebar:
 
 def render_chain_panel(raw_chain: pd.DataFrame, source_label: str, current_spot: float) -> None:
     st.session_state["latest_candidates"] = []
+    st.session_state["latest_candidate_context"] = {}
     prepared = prepare_chain(raw_chain, current_spot if current_spot > 0 else None)
     readiness = assess_market_readiness(prepared, current_spot if current_spot > 0 else None)
     st.session_state["prepared_chain"] = prepared
@@ -136,6 +138,7 @@ def render_chain_panel(raw_chain: pd.DataFrame, source_label: str, current_spot:
             )
         if setup["status"] == "CANDIDATES":
             st.session_state["latest_candidates"] = setup["candidates"]
+            st.session_state["latest_candidate_context"] = {**market_snapshot, "spot": current_spot}
             st.success(f"{setup['candidate_count']} defined-risk candidate(s) passed the current filters.")
             st.dataframe(pd.DataFrame(setup["candidates"]), use_container_width=True, hide_index=True)
             st.info(setup["reason"])
@@ -148,6 +151,7 @@ if use_public:
     public_secret, public_account = load_public_credentials()
     if not public_secret or not public_account:
         st.session_state["latest_candidates"] = []
+        st.session_state["latest_candidate_context"] = {}
         st.error("Public credentials are not configured. Add a [PUBLIC] section to local auth.properties or configure PUBLIC_SECRET_KEY and PUBLIC_ACCOUNT_NUMBER as server secrets.")
     else:
         @st.fragment(run_every="15s")
@@ -434,6 +438,7 @@ def render_paper_journal() -> None:
                     contracts=int(entry_contracts),
                     fees=entry_fees,
                     max_risk=MAX_RISK_PER_SPREAD,
+                    market_context=st.session_state.get("latest_candidate_context", {}),
                 )
                 st.session_state["paper_trades"].append(trade)
                 st.success(f"Recorded paper trade {trade['trade_id']}.")

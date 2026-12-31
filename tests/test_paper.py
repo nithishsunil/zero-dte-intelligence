@@ -17,6 +17,11 @@ def _candidate():
         "contracts": 1,
         "max_profit": 150,
         "max_loss": 350,
+        "estimated_credit": 1.5,
+        "profit_target_pct": 0.5,
+        "profit_target_pnl": 75,
+        "target_close_debit": 0.75,
+        "time_exit_et": "16:00",
     }
 
 
@@ -28,6 +33,8 @@ def test_manual_paper_trade_records_candidate_and_actual_entry_credit():
     assert trade["estimated_max_loss"] == 700
     assert trade["realized_pnl"] is None
     assert trade["paper_fill_source"] == "MANUAL PAPER-ACCOUNT ENTRY"
+    assert trade["target_close_debit"] == 0.75
+    assert trade["time_exit_et"] == "16:00"
     with pytest.raises(ValueError, match="exceeds the configured"):
         create_paper_trade(_candidate(), entry_credit=1.0, contracts=2, max_risk=500)
 

@@ -17,6 +17,8 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+from zdi.trade_ledger import TradeLedgerError, record_broker_order, record_order_intent
+
 PAPER_API_URL = "https://paper-api.alpaca.markets"
 NEW_YORK = ZoneInfo("America/New_York")
 SPXW_SYMBOL = re.compile(r"^SPXW(\d{6})([CP])\d{8}$")
@@ -327,6 +329,8 @@ def execute_qualifying_candidates(
     max_contracts: int = 1,
     now_et: datetime | None = None,
     account_snapshot: dict[str, Any] | None = None,
+    ledger_s3: Any | None = None,
+    ledger_bucket: str | None = None,
 ) -> dict[str, Any]:
     """Automatically submit only the top eligible candidate(s) to Alpaca Paper."""
     now = now_et or datetime.now(NEW_YORK)
@@ -435,17 +439,29 @@ def execute_qualifying_candidates(
             if str(contract.get("status", "active")).lower() not in {"active", "tradable"}:
                 raise AlpacaExecutionError(f"Alpaca reports SPXW contract {symbol} is not active.")
         client_id = str(payload["client_order_id"])
+        if ledger_s3 is None or not ledger_bucket:
+            raise AlpacaExecutionError("Durable S3 trade ledger is unavailable; Paper submission is blocked.")
         existing = client.get_order_by_client_id(client_id)
         if existing:
-            submitted.append({
-                "strategy": strategy_key, "status": "ALREADY_SUBMITTED",
-                "client_order_id": client_id, "order_id": existing.get("id"),
-                "broker_status": existing.get("status"),
-                "filled_quantity": existing.get("filled_qty"),
-                "filled_average_price": existing.get("filled_avg_price"),
-            })
-            continue
+            raise AlpacaExecutionError(
+                "A broker order already exists for this deterministic client ID; reconcile it with the durable ledger before proceeding."
+            )
+        try:
+            record_order_intent(
+                ledger_s3, ledger_bucket, strategy=strategy_key,
+                payload=payload, max_loss=max_loss,
+            )
+        except TradeLedgerError as exc:
+            raise AlpacaExecutionError(
+                "Durable order intent could not be verified; no broker order was submitted."
+            ) from exc
         response = client.submit_order(payload)
+        try:
+            record_broker_order(ledger_s3, ledger_bucket, response)
+        except TradeLedgerError as exc:
+            raise AlpacaExecutionError(
+                "Alpaca may have accepted the order, but its response could not be persisted; reconciliation is mandatory and further entries are blocked."
+            ) from exc
         submitted.append({
             "strategy": strategy_key, "status": "SUBMITTED",
             "client_order_id": client_id, "order_id": response.get("id"),

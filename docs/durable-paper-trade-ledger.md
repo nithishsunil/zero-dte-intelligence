@@ -68,7 +68,7 @@ integration race tests remain required before unattended use.
 
 The guardian refuses to liquidate an untracked SPXW symbol or a broker position
 whose aggregate side/quantity differs from the durable ledger. It cancels only
-orders with a ZDI client ID and closes short legs before long protective legs.
+orders with a ZDI client ID, submits short-leg buybacks first, verifies those shorts are flat, and only then closes long protective legs.
 Any untracked SPXW open order also blocks emergency liquidation, because it could fill after ZDI closes its own positions. Non-SPXW orders and positions are left untouched.
 Broker-confirmed pending or partially filled ZDI orders are placed under entry
 lockout, then cancelled by the guardian; any confirmed partial position is

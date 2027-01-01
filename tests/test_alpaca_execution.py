@@ -13,6 +13,7 @@ from zdi.alpaca_execution import (
     execute_qualifying_candidates,
     load_alpaca_credentials,
     paper_account_dedicated_to_zdi,
+    paper_guardian_ready,
     verify_paper_account,
 )
 from zdi.paper_risk_guardian import entry_allowed, execute_emergency_response
@@ -173,6 +174,13 @@ def test_load_alpaca_credentials_reads_ssm_secure_strings_when_env_is_missing(mo
             return {"Parameter": {"Value": values[Name]}}
 
     assert load_alpaca_credentials(ssm_client=FakeSSM()) == ("paper-key", "paper-secret")
+
+
+def test_paper_guardian_readiness_requires_explicit_opt_in(monkeypatch):
+    monkeypatch.delenv("ZDI_GUARDIAN_READY", raising=False)
+    assert paper_guardian_ready() is False
+    monkeypatch.setenv("ZDI_GUARDIAN_READY", "true")
+    assert paper_guardian_ready() is True
 
 
 def test_paper_account_dedication_requires_explicit_opt_in(monkeypatch):

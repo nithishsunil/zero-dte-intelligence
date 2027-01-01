@@ -13,7 +13,7 @@ from typing import Any
 
 from botocore.exceptions import ClientError
 
-from zdi.alpaca_execution import SPXW_SYMBOL
+SPXW_SYMBOL = re.compile(r"^SPXW(\\d{6})([CP])\\d{8}$")
 
 LEDGER_PREFIX = "zdi/trades/"
 CLIENT_ID = re.compile(r"^zdi-[A-Za-z0-9-]{8,80}$")

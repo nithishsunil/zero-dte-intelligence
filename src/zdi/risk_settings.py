@@ -10,8 +10,8 @@ DEFAULT_RISK_LIMITS = {
     "credit_spread": 500.0,
     "iron_condor": 500.0,
     "iron_butterfly": 500.0,
-    "long_call": 1000.0,
-    "long_put": 1000.0,
+    "long_call": None,
+    "long_put": None,
 }
 LEGACY_ENV = "ZDI_MAX_RISK_PER_SPREAD"
 LEGACY_PROPERTY = "MAX_RISK_PER_SPREAD"
@@ -32,7 +32,8 @@ def load_strategy_risk_limits() -> dict[str, float]:
 
     Legacy ZDI_MAX_RISK_PER_SPREAD / MAX_RISK_PER_SPREAD remains supported
     as the fallback for credit spreads, iron condors and iron butterflies.
-    Long options have independent $1,000 defaults.
+    Long options default to full-premium risk: the debit paid is the maximum loss.
+    An optional explicit long-option ceiling may be configured by the operator.
     """
     properties_path = Path(__file__).resolve().parents[2] / "auth.properties"
     parser = configparser.ConfigParser()

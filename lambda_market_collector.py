@@ -109,7 +109,8 @@ def lambda_handler(event, context):
         return {"statusCode": 200, "body": {"status": "OUTSIDE_MARKET_HOURS",
                 "timestamp": now.isoformat(), "trading_enabled": False}}
     bucket = os.getenv("ZDI_STATE_BUCKET", "zdinithish")
-    import boto3  # Available in the managed AWS Lambda Python runtime.\n    ssm, s3 = boto3.client("ssm"), boto3.client("s3")
+    import boto3  # Available in the managed AWS Lambda Python runtime.
+    ssm, s3 = boto3.client("ssm"), boto3.client("s3")
     secret, account = _public_credentials(ssm)
     quote = _get_spot_quote(secret, account)
     date_key = now.astimezone(ET).date().isoformat()

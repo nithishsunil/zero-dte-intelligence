@@ -22,7 +22,10 @@ def test_guardian_lambda_fails_closed_without_paper_credentials(monkeypatch):
 def _configure_guardian_lambda(monkeypatch):
     monkeypatch.setenv("ZDI_STATE_BUCKET", "zdinithish")
     monkeypatch.setattr(lambda_paper_guardian, "load_alpaca_credentials", lambda: ("paper-key", "paper-secret"))
-    client = SimpleNamespace(close=lambda: None)
+    client = SimpleNamespace(
+        close=lambda: None,
+        get_account=lambda: {"equity": "98000", "last_equity": "100000"},
+    )
     monkeypatch.setattr(lambda_paper_guardian, "AlpacaPaperClient", lambda key, secret: client)
     monkeypatch.setattr(lambda_paper_guardian.boto3, "client", lambda service: object())
     monkeypatch.setattr(lambda_paper_guardian, "paper_execution_lock", lambda s3, bucket: nullcontext())
@@ -58,4 +61,39 @@ def test_guardian_does_not_assume_missing_broker_order_is_safe(monkeypatch):
     monkeypatch.setattr(lambda_paper_guardian, "execute_emergency_response", lambda *args, **kwargs: calls.update(emergency=True))
     result = lambda_paper_guardian.lambda_handler({}, None)
     assert result["status"] == "LOCKED_UNRESOLVED_ORDERS"
+    assert calls["emergency"] is False
+
+
+def test_guardian_passes_account_daily_pnl_when_limit_is_explicitly_configured(monkeypatch):
+    _configure_guardian_lambda(monkeypatch)
+    monkeypatch.setenv("ZDI_DAILY_LOSS_LIMIT", "2000")
+    captured = {}
+    monkeypatch.setattr(lambda_paper_guardian, "reconcile_unresolved_orders", lambda *args: {
+        "reconciled": [], "unresolved": [], "ambiguous": []
+    })
+    monkeypatch.setattr(lambda_paper_guardian, "load_guardian_managed_trades", lambda *args: [])
+    def emergency(*args, **kwargs):
+        captured["daily_pnl"] = kwargs.get("daily_pnl")
+        captured["daily_loss_limit"] = kwargs.get("daily_loss_limit")
+        return {"status": "NO_EMERGENCY"}
+    monkeypatch.setattr(lambda_paper_guardian, "execute_emergency_response", emergency)
+    result = lambda_paper_guardian.lambda_handler({}, None)
+    assert result["status"] == "NO_EMERGENCY"
+    assert captured == {"daily_pnl": -2000.0, "daily_loss_limit": 2000.0}
+
+
+def test_guardian_locks_out_if_configured_daily_pnl_cannot_be_verified(monkeypatch):
+    _configure_guardian_lambda(monkeypatch)
+    monkeypatch.setenv("ZDI_DAILY_LOSS_LIMIT", "2000")
+    monkeypatch.setattr(lambda_paper_guardian, "reconcile_unresolved_orders", lambda *args: {
+        "reconciled": [], "unresolved": [], "ambiguous": []
+    })
+    monkeypatch.setattr(lambda_paper_guardian, "load_guardian_managed_trades", lambda *args: [])
+    monkeypatch.setattr(lambda_paper_guardian, "persist_entry_lockout", lambda *args: {"locked": True})
+    calls = {"emergency": False}
+    monkeypatch.setattr(lambda_paper_guardian, "execute_emergency_response", lambda *args, **kwargs: calls.update(emergency=True))
+    client = SimpleNamespace(close=lambda: None, get_account=lambda: {"equity": "98000"})
+    monkeypatch.setattr(lambda_paper_guardian, "AlpacaPaperClient", lambda key, secret: client)
+    result = lambda_paper_guardian.lambda_handler({}, None)
+    assert result["status"] == "LOCKED_DAILY_PNL_UNVERIFIED"
     assert calls["emergency"] is False

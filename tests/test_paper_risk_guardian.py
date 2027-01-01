@@ -111,6 +111,21 @@ def test_daily_loss_and_kill_switch_are_emergency_triggers():
     assert {row["reason"] for row in triggers} == {"DAILY_LOSS_LIMIT", "KILL_SWITCH"}
 
 
+def test_persistent_lockout_retries_verified_zdi_liquidation_until_flat():
+    s3 = FakeS3()
+    s3.objects["zdi/risk/entry-lockout.json"] = json.dumps({"locked": True}).encode()
+    client = FakeClient(
+        positions=[
+            position(PUT_LONG, "long", -40),
+            position(PUT_SHORT, "short", -30),
+        ]
+    )
+    result = execute_emergency_response(client, s3, "zdinithish", [managed_trade()])
+    assert result["status"] == "EMERGENCY_CLOSED"
+    assert client.closed == [PUT_SHORT, PUT_LONG]
+    assert entry_allowed(s3, "zdinithish") is False
+
+
 def test_emergency_response_cancels_then_closes_short_before_long_and_locks_out():
     s3 = FakeS3()
     client = FakeClient(

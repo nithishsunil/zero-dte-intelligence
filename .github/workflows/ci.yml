@@ -6,7 +6,7 @@ concurrency:
 
 on:
   push:
-    branches: [main, feature/public-live-market-data, feature/public-live-smoke-check, feature/public-spx-spot-quote, feature/spx-market-intelligence-v1, feature/defined-risk-setup-evaluator, feature/neutral-defined-risk-strategies, feature/aws-incremental-spx-collector, feature/historical-trade-replay-analysis]
+    branches: [main, feature/public-live-market-data, feature/public-live-smoke-check, feature/public-spx-spot-quote, feature/spx-market-intelligence-v1, feature/defined-risk-setup-evaluator, feature/neutral-defined-risk-strategies, feature/aws-incremental-spx-collector, feature/historical-trade-replay-analysis, feature/guardian-ledger-entry-lockout, feature/durable-paper-trade-ledger]
   pull_request:
     branches: [main]
 

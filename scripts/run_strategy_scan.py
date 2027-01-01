@@ -24,6 +24,7 @@ from zdi.analytics import (
     is_market_snapshot_fresh,
     prepare_chain,
 )
+from zdi.entry_guard import require_entry_permission
 from zdi.ingestion import normalize_chain
 from zdi.public_data import (
     PublicAPIError,
@@ -211,26 +212,38 @@ def main() -> int:
                 "orders": [],
             }
         else:
-            alpaca_key, alpaca_secret = load_alpaca_credentials()
-            if not alpaca_key or not alpaca_secret:
-                execution_result = {"status": "BLOCKED", "reason": "AL_PAPER_KEY and AL_PAPER_SECRET are required; no order was submitted.", "orders": []}
+            # Mandatory S3 preflight. Missing, malformed, locked, or unavailable state blocks entries.
+            try:
+                import boto3
+                state_bucket = os.getenv("ZDI_STATE_BUCKET", "").strip()
+                require_entry_permission(boto3.client("s3"), state_bucket)
+            except Exception as exc:  # noqa: BLE001 — any preflight uncertainty must block entries
+                execution_result = {
+                    "status": "BLOCKED_BY_ENTRY_GUARD",
+                    "reason": "Persistent S3 entry-lockout preflight failed: " + str(exc),
+                    "orders": [],
+                }
             else:
-                alpaca = AlpacaPaperClient(alpaca_key, alpaca_secret)
-                try:
-                    account_summary = verify_paper_account(alpaca)
-                    execution_result = execute_qualifying_candidates(
-                        results, alpaca, expiry, limits, spot_quote_age_seconds=spot_age,
-                        min_score=float(os.getenv("ZDI_MIN_AUTO_ORDER_SCORE", "70")),
-                        max_orders_per_scan=int(os.getenv("ZDI_MAX_ORDERS_PER_SCAN", "1")),
-                        max_orders_per_day=int(os.getenv("ZDI_MAX_ORDERS_PER_DAY", "1")),
-                        max_contracts=int(os.getenv("ZDI_MAX_CONTRACTS_PER_ORDER", "1")),
-                        account_snapshot=account_summary,
-                    )
-                    execution_result["account_verification"] = account_summary
-                except (AlpacaExecutionError, ValueError, TypeError) as exc:
-                    execution_result = {"status": "BLOCKED", "reason": str(exc), "orders": []}
-                finally:
-                    alpaca.close()
+                alpaca_key, alpaca_secret = load_alpaca_credentials()
+                if not alpaca_key or not alpaca_secret:
+                    execution_result = {"status": "BLOCKED", "reason": "AL_PAPER_KEY and AL_PAPER_SECRET are required; no order was submitted.", "orders": []}
+                else:
+                    alpaca = AlpacaPaperClient(alpaca_key, alpaca_secret)
+                    try:
+                        account_summary = verify_paper_account(alpaca)
+                        execution_result = execute_qualifying_candidates(
+                            results, alpaca, expiry, limits, spot_quote_age_seconds=spot_age,
+                            min_score=float(os.getenv("ZDI_MIN_AUTO_ORDER_SCORE", "70")),
+                            max_orders_per_scan=int(os.getenv("ZDI_MAX_ORDERS_PER_SCAN", "1")),
+                            max_orders_per_day=int(os.getenv("ZDI_MAX_ORDERS_PER_DAY", "1")),
+                            max_contracts=int(os.getenv("ZDI_MAX_CONTRACTS_PER_ORDER", "1")),
+                            account_snapshot=account_summary,
+                        )
+                        execution_result["account_verification"] = account_summary
+                    except (AlpacaExecutionError, ValueError, TypeError) as exc:
+                        execution_result = {"status": "BLOCKED", "reason": str(exc), "orders": []}
+                    finally:
+                        alpaca.close()
         out = Path(args.output_dir)
         write_report(out, expiry, quote, market, readiness, limits, results, execution_result, samples, bars, chain)
         print("ZDI FULL STRATEGY SCAN COMPLETE · regime " + str(market["regime"]) + " · readiness " + str(readiness["status"]))

@@ -35,6 +35,11 @@ class AlpacaExecutionError(RuntimeError):
     """Raised when Alpaca Paper cannot safely accept an order."""
 
 
+def paper_account_dedicated_to_zdi() -> bool:
+    """Require an explicit attestation that this Paper account is reserved for ZDI."""
+    return os.getenv("ZDI_PAPER_ACCOUNT_DEDICATED", "false").strip().lower() == "true"
+
+
 def load_alpaca_credentials() -> tuple[str, str]:
     """Load paper keys from environment first, then an untracked auth.properties file."""
     properties_path = Path(__file__).resolve().parents[2] / "auth.properties"

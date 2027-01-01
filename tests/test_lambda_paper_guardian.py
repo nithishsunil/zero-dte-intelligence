@@ -21,6 +21,32 @@ def test_guardian_lambda_requires_dedicated_paper_account(monkeypatch):
     assert "ZDI_PAPER_ACCOUNT_DEDICATED=true" in result["reason"]
 
 
+def test_guardian_cancels_visible_zdi_orders_but_does_not_liquidate_on_ambiguous_intent(monkeypatch):
+    _configure_guardian_lambda(monkeypatch)
+    calls = {"cancelled": [], "closed": False}
+    client = SimpleNamespace(
+        close=lambda: None,
+        get_orders=lambda status: (
+            [{"id": "known-pending", "client_order_id": "zdi-known-12345678"}]
+            if status == "open" and not calls["cancelled"] else []
+        ),
+        cancel_order=lambda order_id: calls["cancelled"].append(order_id) or {"status": "cancel_requested"},
+    )
+    monkeypatch.setattr(lambda_paper_guardian, "AlpacaPaperClient", lambda key, secret: client)
+    monkeypatch.setattr(lambda_paper_guardian, "reconcile_unresolved_orders", lambda *args: {
+        "reconciled": [], "unresolved": ["zdi-ambiguous-12345678"],
+        "ambiguous": ["zdi-ambiguous-12345678"],
+    })
+    monkeypatch.setattr(lambda_paper_guardian, "persist_entry_lockout", lambda *args: {"locked": True})
+    monkeypatch.setattr(lambda_paper_guardian, "execute_emergency_response",
+                        lambda *args, **kwargs: calls.update(closed=True))
+    result = lambda_paper_guardian.lambda_handler({}, None)
+    assert result["status"] == "LOCKED_UNRESOLVED_ORDERS"
+    assert calls["cancelled"] == ["known-pending"]
+    assert calls["closed"] is False
+    assert result["cancelled_orders"][0]["order_id"] == "known-pending"
+
+
 def test_guardian_lambda_fails_closed_without_paper_credentials(monkeypatch):
     monkeypatch.setenv("ZDI_STATE_BUCKET", "zdinithish")
     monkeypatch.setenv("ZDI_PAPER_ACCOUNT_DEDICATED", "true")

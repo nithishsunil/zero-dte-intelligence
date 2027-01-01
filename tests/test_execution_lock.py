@@ -42,26 +42,37 @@ class FakeS3:
 
 def test_paper_mutex_is_exclusive_and_releases_on_success():
     s3 = FakeS3()
+
+    def attempt_second_owner():
+        with paper_execution_lock(s3, "zdi-state"):
+            pass
+
     with paper_execution_lock(s3, "zdi-state"):
         assert LOCK_KEY in s3.objects
         with pytest.raises(ExecutionLockError, match="already held"):
-            with paper_execution_lock(s3, "zdi-state"):
-                pass
+            attempt_second_owner()
     assert LOCK_KEY not in s3.objects
 
 
 def test_paper_mutex_releases_after_exception():
     s3 = FakeS3()
-    with pytest.raises(ValueError):
+
+    def fail_inside_lock():
         with paper_execution_lock(s3, "zdi-state"):
             raise ValueError("stop")
+
+    with pytest.raises(ValueError):
+        fail_inside_lock()
     assert LOCK_KEY not in s3.objects
 
 
 def test_paper_mutex_fails_closed_when_bucket_missing():
-    with pytest.raises(ExecutionLockError, match="ZDI_STATE_BUCKET"):
+    def attempt_without_bucket():
         with paper_execution_lock(FakeS3(), ""):
             pass
+
+    with pytest.raises(ExecutionLockError, match="ZDI_STATE_BUCKET"):
+        attempt_without_bucket()
 
 
 def test_paper_mutex_does_not_release_replaced_owner_lock():
@@ -72,7 +83,10 @@ def test_paper_mutex_does_not_release_replaced_owner_lock():
             return {"Body": Body(value), "ETag": self._etag(value)}
 
     s3 = ReplacedLockS3()
-    with pytest.raises(ExecutionLockError, match="safely released"):
+    def attempt_with_replaced_lock():
         with paper_execution_lock(s3, "zdi-state"):
             pass
+
+    with pytest.raises(ExecutionLockError, match="safely released"):
+        attempt_with_replaced_lock()
     assert LOCK_KEY in s3.objects

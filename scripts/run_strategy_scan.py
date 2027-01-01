@@ -31,8 +31,8 @@ from zdi.public_data import (
     choose_expiration,
     load_public_credentials,
 )
-from zdi.risk_settings import load_strategy_risk_limits
 from zdi.entry_guard import require_entry_permission
+from zdi.risk_settings import load_strategy_risk_limits
 from zdi.strategy import (
     evaluate_long_options,
     evaluate_neutral_structures,
@@ -217,7 +217,7 @@ def main() -> int:
                 import boto3
                 state_bucket = os.getenv("ZDI_STATE_BUCKET", "").strip()
                 require_entry_permission(boto3.client("s3"), state_bucket)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 — any preflight uncertainty must block entries
                 execution_result = {
                     "status": "BLOCKED_BY_ENTRY_GUARD",
                     "reason": "Persistent S3 entry-lockout preflight failed: " + str(exc),

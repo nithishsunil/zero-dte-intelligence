@@ -127,7 +127,10 @@ def record_broker_order(s3: Any, bucket: str, response: dict[str, Any]) -> dict[
     if not isinstance(record, dict) or record.get("client_order_id") != client_id:
         raise TradeLedgerError("Durable intent record is malformed or mismatched.")
     try:
-        filled_quantity = int(float(response.get("filled_qty") or 0))
+        raw_filled_quantity = float(response.get("filled_qty") or 0)
+        if not math.isfinite(raw_filled_quantity) or not raw_filled_quantity.is_integer():
+            raise ValueError("Broker filled quantity must be a finite whole number.")
+        filled_quantity = int(raw_filled_quantity)
         order_quantity = int(record["quantity"])
         if filled_quantity < 0 or filled_quantity > order_quantity:
             raise ValueError("Broker filled quantity is outside the original order quantity.")

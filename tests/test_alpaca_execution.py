@@ -200,9 +200,13 @@ def test_auto_execution_submits_only_best_candidate_to_paper():
         now_et=datetime(2026, 12, 31, 10, 0, tzinfo=ET),
         ledger_s3=FakeLedgerS3(),
         ledger_bucket="zdi-state",
+        max_orders_per_scan=5,
+        max_orders_per_day=5,
+        max_contracts=5,
     )
     assert result["status"] == "PAPER_ORDERS_SUBMITTED"
     assert len(client.submitted) == 1
+    assert client.submitted[0]["qty"] == "1"
     assert client.submitted[0]["limit_price"] == "-1.25"
     assert PAPER_API_URL == "https://paper-api.alpaca.markets"
 

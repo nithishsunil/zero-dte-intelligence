@@ -216,7 +216,8 @@ def main() -> int:
             try:
                 import boto3
                 state_bucket = os.getenv("ZDI_STATE_BUCKET", "").strip()
-                require_entry_permission(boto3.client("s3"), state_bucket)
+                state_s3 = boto3.client("s3")
+                require_entry_permission(state_s3, state_bucket)
             except Exception as exc:  # noqa: BLE001 — any preflight uncertainty must block entries
                 execution_result = {
                     "status": "BLOCKED_BY_ENTRY_GUARD",
@@ -238,6 +239,8 @@ def main() -> int:
                             max_orders_per_day=int(os.getenv("ZDI_MAX_ORDERS_PER_DAY", "1")),
                             max_contracts=int(os.getenv("ZDI_MAX_CONTRACTS_PER_ORDER", "1")),
                             account_snapshot=account_summary,
+                            ledger_s3=state_s3,
+                            ledger_bucket=state_bucket,
                         )
                         execution_result["account_verification"] = account_summary
                     except (AlpacaExecutionError, ValueError, TypeError) as exc:

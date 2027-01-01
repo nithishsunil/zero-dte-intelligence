@@ -7,13 +7,14 @@ from datetime import datetime, timezone
 from typing import Any
 
 import boto3
-from zdi.execution_lock import paper_execution_lock
+
 from zdi.alpaca_execution import (
     AlpacaPaperClient,
     load_alpaca_credentials,
     paper_account_dedicated_to_zdi,
     verify_paper_account,
 )
+from zdi.execution_lock import paper_execution_lock
 from zdi.trade_ledger import load_managed_trades
 
 LOCKOUT_KEY = "zdi/risk/entry-lockout.json"

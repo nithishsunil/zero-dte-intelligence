@@ -195,7 +195,7 @@ def load_managed_trades(s3: Any, bucket: str) -> list[dict[str, Any]]:
                     raise TradeLedgerError("Durable trade ledger record has no exact option legs.")
                 if row.get("status") not in {
                     "SUBMISSION_INTENT", "BROKER_ACKNOWLEDGED", "BROKER_STATE_UNKNOWN",
-                    "PARTIALLY_FILLED", "FILLED", "CANCELED", "REJECTED", "EXPIRED",
+                    "PARTIALLY_FILLED", "FILLED", "CANCELED", "REJECTED", "EXPIRED", "CLOSED", "CLOSED",
                 }:
                     raise TradeLedgerError("Durable trade ledger record has an unknown lifecycle status.")
                 for leg in row["legs"]:
@@ -270,6 +270,8 @@ def load_guardian_managed_trades(s3: Any, bucket: str) -> list[dict[str, Any]]:
     """
     managed: list[dict[str, Any]] = []
     for record in load_managed_trades(s3, bucket):
+        if record.get("status") == "CLOSED":
+            continue
         filled_quantity = int(record.get("filled_quantity", 0))
         if filled_quantity <= 0:
             continue
@@ -293,3 +295,39 @@ def load_guardian_managed_trades(s3: Any, bucket: str) -> list[dict[str, Any]]:
             "legs": legs,
         })
     return managed
+
+
+
+def mark_guardian_trades_closed(s3: Any, bucket: str) -> list[str]:
+    """Persist CLOSED only after the caller has independently verified all SPXW positions flat."""
+    closed: list[str] = []
+    for record in load_managed_trades(s3, bucket):
+        if record.get("status") not in {"FILLED", "PARTIALLY_FILLED"}:
+            continue
+        if int(record.get("filled_quantity", 0)) <= 0:
+            continue
+        client_id = str(record["client_order_id"])
+        key = _key(client_id)
+        try:
+            body = s3.get_object(Bucket=bucket, Key=key)["Body"].read()
+            current = json.loads(body.decode("utf-8"))
+            if current.get("status") not in {"FILLED", "PARTIALLY_FILLED"}:
+                raise TradeLedgerError("Trade lifecycle changed during verified-close persistence.")
+            current["status"] = "CLOSED"
+            current["closed_at"] = datetime.now(UTC).isoformat()
+            current["closure_verified"] = True
+            s3.put_object(
+                Bucket=bucket,
+                Key=key,
+                Body=json.dumps(current, separators=(",", ":")).encode("utf-8"),
+                ContentType="application/json",
+                ServerSideEncryption="AES256",
+            )
+        except TradeLedgerError:
+            raise
+        except Exception as exc:
+            raise TradeLedgerError(
+                "Broker-flat state was verified but durable CLOSED state could not be persisted; keep lockout active."
+            ) from exc
+        closed.append(client_id)
+    return closed

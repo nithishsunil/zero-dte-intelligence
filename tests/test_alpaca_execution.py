@@ -1,4 +1,6 @@
 from datetime import datetime
+
+import httpx
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -6,6 +8,7 @@ import pytest
 from zdi.alpaca_execution import (
     PAPER_API_URL,
     AlpacaExecutionError,
+    AlpacaPaperClient,
     build_order_payload,
     execute_qualifying_candidates,
     load_alpaca_credentials,
@@ -112,6 +115,43 @@ def test_alpaca_credentials_load_from_environment(monkeypatch):
     monkeypatch.setenv("AL_PAPER_KEY", "paper-key")
     monkeypatch.setenv("AL_PAPER_SECRET", "paper-secret")
     assert load_alpaca_credentials() == ("paper-key", "paper-secret")
+
+def test_paper_client_cancel_and_close_use_paper_delete_endpoints():
+    requests = []
+
+    def handler(request):
+        requests.append((request.method, request.url.host, request.url.path))
+        return httpx.Response(200, json={"id": "paper-action"})
+
+    client = AlpacaPaperClient("paper-key", "paper-secret", transport=httpx.MockTransport(handler))
+    try:
+        client.cancel_order("order-123")
+        client.close_position("SPXW261231P07000000")
+    finally:
+        client.close()
+
+    assert requests == [
+        ("DELETE", "paper-api.alpaca.markets", "/v2/orders/order-123"),
+        ("DELETE", "paper-api.alpaca.markets", "/v2/positions/SPXW261231P07000000"),
+    ]
+
+
+def test_paper_client_refuses_non_spxw_emergency_position_close():
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(200, json={})
+
+    client = AlpacaPaperClient("paper-key", "paper-secret", transport=httpx.MockTransport(handler))
+    try:
+        with pytest.raises(AlpacaExecutionError, match="exact SPXW"):
+            client.close_position("SPY270101P00600000")
+    finally:
+        client.close()
+
+    assert requests == []
+
 
 def test_paper_account_verification_returns_only_safe_summary_fields():
     client = FakeAlpaca(level=3)

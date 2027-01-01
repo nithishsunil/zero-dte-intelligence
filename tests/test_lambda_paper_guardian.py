@@ -12,6 +12,15 @@ def test_guardian_lambda_fails_closed_without_state_bucket(monkeypatch):
     assert result["status"] == "LOCKED_CONFIGURATION_ERROR"
 
 
+def test_guardian_lambda_requires_dedicated_paper_account(monkeypatch):
+    monkeypatch.setenv("ZDI_STATE_BUCKET", "zdinithish")
+    monkeypatch.setenv("ZDI_PAPER_ACCOUNT_DEDICATED", "false")
+    monkeypatch.setattr(lambda_paper_guardian, "load_alpaca_credentials", lambda: ("paper-key", "paper-secret"))
+    result = lambda_paper_guardian.lambda_handler({}, None)
+    assert result["status"] == "LOCKED_CONFIGURATION_ERROR"
+    assert "dedicated" in result["reason"]
+
+
 def test_guardian_lambda_fails_closed_without_paper_credentials(monkeypatch):
     monkeypatch.setenv("ZDI_STATE_BUCKET", "zdinithish")
     monkeypatch.setattr(lambda_paper_guardian, "load_alpaca_credentials", lambda: ("", ""))
@@ -21,6 +30,7 @@ def test_guardian_lambda_fails_closed_without_paper_credentials(monkeypatch):
 
 def _configure_guardian_lambda(monkeypatch):
     monkeypatch.setenv("ZDI_STATE_BUCKET", "zdinithish")
+    monkeypatch.setenv("ZDI_PAPER_ACCOUNT_DEDICATED", "true")
     monkeypatch.setattr(lambda_paper_guardian, "load_alpaca_credentials", lambda: ("paper-key", "paper-secret"))
     client = SimpleNamespace(
         close=lambda: None,

@@ -6,7 +6,7 @@ from typing import Any
 
 import boto3
 
-from zdi.alpaca_execution import AlpacaPaperClient, load_alpaca_credentials
+from zdi.alpaca_execution import AlpacaPaperClient, calculate_daily_pnl, load_alpaca_credentials
 from zdi.execution_lock import paper_execution_lock
 from zdi.paper_risk_guardian import (
     DEFAULT_EMERGENCY_LOSS_FRACTION,
@@ -78,8 +78,28 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             except ValueError:
                 fraction = float("nan")
             kill_switch = os.getenv("ZDI_PAPER_KILL_SWITCH", "").strip().lower() == "true"
+            daily_loss_limit = None
+            daily_pnl = None
+            raw_daily_limit = os.getenv("ZDI_DAILY_LOSS_LIMIT", "").strip()
+            if raw_daily_limit:
+                try:
+                    daily_loss_limit = float(raw_daily_limit)
+                    if not daily_loss_limit > 0:
+                        raise ValueError("ZDI_DAILY_LOSS_LIMIT must be positive.")
+                    daily_pnl = calculate_daily_pnl(client.get_account())
+                except Exception as exc:  # noqa: BLE001 — configured daily guard must never run without trusted P&L
+                    try:
+                        state = persist_entry_lockout(
+                            s3, bucket, [{"reason": "DAILY_PNL_UNVERIFIED", "detail": str(exc)[:300]}]
+                        )
+                    except Exception:  # noqa: BLE001 — report fail-closed state even if S3 is unavailable
+                        state = {"locked": True, "persisted": False}
+                    return {"status": "LOCKED_DAILY_PNL_UNVERIFIED", "reason": str(exc), "lockout": state}
+
             result = execute_emergency_response(
                 client, s3, bucket, trades,
+                daily_pnl=daily_pnl,
+                daily_loss_limit=daily_loss_limit,
                 emergency_loss_fraction=fraction,
                 kill_switch=kill_switch,
             )

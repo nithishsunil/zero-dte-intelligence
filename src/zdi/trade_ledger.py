@@ -120,7 +120,11 @@ def record_broker_order(s3: Any, bucket: str, response: dict[str, Any]) -> dict[
     client_id = str(response.get("client_order_id", ""))
     key = _key(client_id)
     try:
-        body = s3.get_object(Bucket=bucket, Key=key)["Body"].read()
+        current_object = s3.get_object(Bucket=bucket, Key=key)
+        etag = current_object.get("ETag")
+        if not etag:
+            raise TradeLedgerError("Ledger object ETag is missing; conditional update is not safe.")
+        body = current_object["Body"].read()
         record = json.loads(body.decode("utf-8"))
     except Exception as exc:
         raise TradeLedgerError("Cannot update broker state without the matching durable intent.") from exc
@@ -184,9 +188,10 @@ def record_broker_order(s3: Any, bucket: str, response: dict[str, Any]) -> dict[
             Body=json.dumps(record, separators=(",", ":")).encode("utf-8"),
             ContentType="application/json",
             ServerSideEncryption="AES256",
+            IfMatch=etag,
         )
     except Exception as exc:
-        raise TradeLedgerError("Broker response could not be attached to the durable intent.") from exc
+        raise TradeLedgerError("Broker response could not be attached safely; ledger changed concurrently or S3 update failed.") from exc
     return record
 
 
@@ -329,7 +334,11 @@ def mark_guardian_trades_closed(s3: Any, bucket: str) -> list[str]:
         client_id = str(record["client_order_id"])
         key = _key(client_id)
         try:
-            body = s3.get_object(Bucket=bucket, Key=key)["Body"].read()
+            current_object = s3.get_object(Bucket=bucket, Key=key)
+            etag = current_object.get("ETag")
+            if not etag:
+                raise TradeLedgerError("Ledger object ETag is missing; conditional close update is not safe.")
+            body = current_object["Body"].read()
             current = json.loads(body.decode("utf-8"))
             if current.get("status") not in {"FILLED", "PARTIALLY_FILLED", "CANCELED", "REJECTED", "EXPIRED"}:
                 raise TradeLedgerError("Trade lifecycle changed during verified-close persistence.")
@@ -342,6 +351,7 @@ def mark_guardian_trades_closed(s3: Any, bucket: str) -> list[str]:
                 Body=json.dumps(current, separators=(",", ":")).encode("utf-8"),
                 ContentType="application/json",
                 ServerSideEncryption="AES256",
+                IfMatch=etag,
             )
         except TradeLedgerError:
             raise

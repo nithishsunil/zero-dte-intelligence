@@ -16,6 +16,7 @@ from zdi.alpaca_execution import (
     execute_qualifying_candidates,
     load_alpaca_credentials,
     paper_account_dedicated_to_zdi,
+    paper_guardian_ready,
     verify_paper_account,
 )
 from zdi.analytics import (
@@ -217,6 +218,12 @@ def main() -> int:
             execution_result = {
                 "status": "BLOCKED_ACCOUNT_OWNERSHIP",
                 "reason": "Set ZDI_PAPER_ACCOUNT_DEDICATED=true only after confirming this Alpaca Paper account has no manual SPXW positions or orders.",
+                "orders": [],
+            }
+        elif not paper_guardian_ready():
+            execution_result = {
+                "status": "BLOCKED_GUARDIAN_NOT_READY",
+                "reason": "Set ZDI_GUARDIAN_READY=true only after the Paper guardian is deployed, scheduled, and alerting is verified.",
                 "orders": [],
             }
         else:

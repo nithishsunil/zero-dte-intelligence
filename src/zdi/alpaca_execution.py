@@ -17,7 +17,12 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from zdi.trade_ledger import TradeLedgerError, record_broker_order, record_order_intent
+from zdi.trade_ledger import (
+    TradeLedgerError,
+    record_broker_order,
+    record_order_intent,
+    reconcile_unresolved_orders,
+)
 
 PAPER_API_URL = "https://paper-api.alpaca.markets"
 NEW_YORK = ZoneInfo("America/New_York")
@@ -368,6 +373,18 @@ def execute_qualifying_candidates(
             "reason": f"No candidate passed score >= {min_score:.1f}, quote freshness and risk checks.",
             "orders": [],
         }
+
+    if ledger_s3 is None or not ledger_bucket:
+        raise AlpacaExecutionError("Durable S3 trade ledger is unavailable; Paper submission is blocked.")
+    try:
+        reconciliation = reconcile_unresolved_orders(ledger_s3, ledger_bucket, client)
+    except TradeLedgerError as exc:
+        raise AlpacaExecutionError("Unresolved ZDI orders could not be reconciled; new entries are blocked.") from exc
+    if reconciliation["unresolved"]:
+        raise AlpacaExecutionError(
+            "Unresolved ZDI order intents remain; no new order may be submitted: "
+            + ", ".join(reconciliation["unresolved"])
+        )
 
     account = account_snapshot or client.get_account()
     _validate_account(account, 2)

@@ -7,12 +7,12 @@ from typing import Any
 import boto3
 
 from zdi.alpaca_execution import AlpacaPaperClient, load_alpaca_credentials
+from zdi.execution_lock import paper_execution_lock
 from zdi.paper_risk_guardian import (
     DEFAULT_EMERGENCY_LOSS_FRACTION,
     execute_emergency_response,
     persist_entry_lockout,
 )
-from zdi.execution_lock import paper_execution_lock
 from zdi.trade_ledger import (
     load_guardian_managed_trades,
     mark_guardian_trades_closed,
@@ -43,12 +43,12 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
                     return {"status": "LOCKED_UNRESOLVED_ORDERS", "lockout": state,
                             "unresolved": reconciliation["unresolved"]}
                 trades = load_guardian_managed_trades(s3, bucket)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 — fail closed on any reconciliation/ledger uncertainty
                 try:
                     state = persist_entry_lockout(
                         s3, bucket, [{"reason": "LEDGER_RECONCILIATION_FAILED", "detail": str(exc)[:300]}],
                     )
-                except Exception:
+                except Exception:  # noqa: BLE001 — inability to persist lockout must still return locked
                     state = {"locked": True, "persisted": False}
                 return {"status": "LOCKED_LEDGER_ERROR", "reason": str(exc), "lockout": state}
 
@@ -65,7 +65,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             if result.get("status") == "EMERGENCY_CLOSED":
                 try:
                     result["closed_ledger_records"] = mark_guardian_trades_closed(s3, bucket)
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 — closure persistence failure must retain lockout
                     # Broker-flat was verified, but stale ledger ownership must not be
                     # reused until the durable closure transition succeeds.
                     state = persist_entry_lockout(

@@ -442,8 +442,10 @@ def execute_qualifying_candidates(
         payload, max_loss = build_order_payload(
             strategy_key, candidate, expected_expiration, max_contracts=max_contracts
         )
-        risk_cap = float(risk_limits[strategy_key if strategy_key in risk_limits else "credit_spread"])
-        if max_loss > risk_cap:
+        risk_cap = risk_limits.get(strategy_key)
+        if risk_cap is None and strategy_key not in {"long_call", "long_put"}:
+            risk_cap = risk_limits.get("credit_spread")
+        if risk_cap is not None and max_loss > float(risk_cap):
             continue
         if max_loss > options_buying_power:
             continue

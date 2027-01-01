@@ -126,6 +126,8 @@ def record_broker_order(s3: Any, bucket: str, response: dict[str, Any]) -> dict[
         raise TradeLedgerError("Cannot update broker state without the matching durable intent.") from exc
     if not isinstance(record, dict) or record.get("client_order_id") != client_id:
         raise TradeLedgerError("Durable intent record is malformed or mismatched.")
+    if record.get("status") in {"FILLED", "CANCELED", "REJECTED", "EXPIRED"}:
+        raise TradeLedgerError("Terminal broker state cannot be overwritten by a later or stale response.")
     try:
         raw_filled_quantity = float(response.get("filled_qty") or 0)
         if not math.isfinite(raw_filled_quantity) or not raw_filled_quantity.is_integer():
@@ -247,6 +249,10 @@ def reconcile_unresolved_orders(s3: Any, bucket: str, broker: Any) -> dict[str, 
         if not order:
             unresolved.append(client_id)
             continue
+        if str(order.get("client_order_id", "")) != client_id:
+            raise TradeLedgerError(
+                "Broker lookup returned an order with a different client order ID; reconciliation is blocked."
+            )
         updated = record_broker_order(s3, bucket, order)
         if updated["status"] in active:
             unresolved.append(client_id)

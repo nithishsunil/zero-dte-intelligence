@@ -39,6 +39,11 @@ from zdi.strategy import (
 )
 
 
+def paper_auto_execution_enabled() -> bool:
+    """Require an explicit opt-in; default to scan-only until risk controls are integrated."""
+    return os.getenv("ZDI_AUTO_EXECUTION_ENABLED", "false").strip().lower() == "true"
+
+
 def _age(timestamp: str | None) -> float | None:
     stamp = pd.to_datetime(timestamp, errors="coerce", utc=True)
     if pd.isna(stamp):
@@ -199,26 +204,33 @@ def main() -> int:
                     results[name] = {"status": "SUPPRESSED", "reason": "Not eligible in " + str(market["regime"]) + " regime.", "candidate_count": 0, "candidates": []}
         else:
             results = {name: {"status": "WAIT", "reason": str(readiness["reason"]), "candidate_count": 0, "candidates": []} for name in all_names}
-        alpaca_key, alpaca_secret = load_alpaca_credentials()
-        if not alpaca_key or not alpaca_secret:
-            execution_result = {"status": "BLOCKED", "reason": "AL_PAPER_KEY and AL_PAPER_SECRET are required; no order was submitted.", "orders": []}
+        if not paper_auto_execution_enabled():
+            execution_result = {
+                "status": "AUTO_EXECUTION_PAUSED",
+                "reason": "Scan-only mode: Paper order submission stays disabled until the durable ledger, S3 lockout enforcement, and independent guardian are integrated and verified.",
+                "orders": [],
+            }
         else:
-            alpaca = AlpacaPaperClient(alpaca_key, alpaca_secret)
-            try:
-                account_summary = verify_paper_account(alpaca)
-                execution_result = execute_qualifying_candidates(
-                    results, alpaca, expiry, limits, spot_quote_age_seconds=spot_age,
-                    min_score=float(os.getenv("ZDI_MIN_AUTO_ORDER_SCORE", "70")),
-                    max_orders_per_scan=int(os.getenv("ZDI_MAX_ORDERS_PER_SCAN", "1")),
-                    max_orders_per_day=int(os.getenv("ZDI_MAX_ORDERS_PER_DAY", "1")),
-                    max_contracts=int(os.getenv("ZDI_MAX_CONTRACTS_PER_ORDER", "1")),
-                    account_snapshot=account_summary,
-                )
-                execution_result["account_verification"] = account_summary
-            except (AlpacaExecutionError, ValueError, TypeError) as exc:
-                execution_result = {"status": "BLOCKED", "reason": str(exc), "orders": []}
-            finally:
-                alpaca.close()
+            alpaca_key, alpaca_secret = load_alpaca_credentials()
+            if not alpaca_key or not alpaca_secret:
+                execution_result = {"status": "BLOCKED", "reason": "AL_PAPER_KEY and AL_PAPER_SECRET are required; no order was submitted.", "orders": []}
+            else:
+                alpaca = AlpacaPaperClient(alpaca_key, alpaca_secret)
+                try:
+                    account_summary = verify_paper_account(alpaca)
+                    execution_result = execute_qualifying_candidates(
+                        results, alpaca, expiry, limits, spot_quote_age_seconds=spot_age,
+                        min_score=float(os.getenv("ZDI_MIN_AUTO_ORDER_SCORE", "70")),
+                        max_orders_per_scan=int(os.getenv("ZDI_MAX_ORDERS_PER_SCAN", "1")),
+                        max_orders_per_day=int(os.getenv("ZDI_MAX_ORDERS_PER_DAY", "1")),
+                        max_contracts=int(os.getenv("ZDI_MAX_CONTRACTS_PER_ORDER", "1")),
+                        account_snapshot=account_summary,
+                    )
+                    execution_result["account_verification"] = account_summary
+                except (AlpacaExecutionError, ValueError, TypeError) as exc:
+                    execution_result = {"status": "BLOCKED", "reason": str(exc), "orders": []}
+                finally:
+                    alpaca.close()
         out = Path(args.output_dir)
         write_report(out, expiry, quote, market, readiness, limits, results, execution_result, samples, bars, chain)
         print("ZDI FULL STRATEGY SCAN COMPLETE · regime " + str(market["regime"]) + " · readiness " + str(readiness["status"]))

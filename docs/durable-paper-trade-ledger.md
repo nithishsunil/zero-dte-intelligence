@@ -68,6 +68,13 @@ integration race tests remain required before unattended use.
 The guardian refuses to liquidate an untracked SPXW symbol or a broker position
 whose aggregate side/quantity differs from the durable ledger. It cancels only
 orders with a ZDI client ID and closes short legs before long protective legs.
+Broker-confirmed pending or partially filled ZDI orders are placed under entry
+lockout, then cancelled by the guardian; any confirmed partial position is
+emergency-closed and verified flat. An intent missing from the broker lookup is
+classified as ambiguous and is never assumed safe or automatically resubmitted.
+After cancellation, every filled ledger leg must be visible with matching broker
+side/quantity before liquidation. Missing position visibility keeps the lockout
+active rather than marking the trade closed.
 This is not atomic: a broker may partially fill or reject a close request.
 
 Verified close/flat state is now persisted with conditional ETag updates. The

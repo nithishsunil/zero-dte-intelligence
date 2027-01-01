@@ -83,7 +83,7 @@ def load_entry_lockout(s3: Any, bucket: str, key: str = LOCKOUT_KEY) -> dict[str
     """Read the persistent lockout; S3 errors fail closed."""
     try:
         body = s3.get_object(Bucket=bucket, Key=key)["Body"].read()
-    except Exception as exc:  # noqa: BLE001 — fail-closed boundary for SDK and transport errors
+    except Exception as exc:
         code = getattr(exc, "response", {}).get("Error", {}).get("Code")
         if code in {"NoSuchKey", "404", "NotFound"}:
             return {"locked": False}
@@ -121,7 +121,7 @@ def persist_entry_lockout(
             ContentType="application/json",
             ServerSideEncryption="AES256",
         )
-    except Exception as exc:  # noqa: BLE001 — fail-closed boundary for SDK and transport errors
+    except Exception as exc:
         raise RiskGuardianError("Unable to persist emergency lockout; all new entries must remain blocked.") from exc
     return state
 
@@ -156,7 +156,7 @@ def execute_emergency_response(
             emergency_loss_fraction=emergency_loss_fraction,
             kill_switch=kill_switch,
         )
-    except Exception as exc:  # noqa: BLE001 — fail-closed boundary for SDK and transport errors
+    except Exception as exc:
         raise RiskGuardianError("Guardian preflight failed; no new entries are permitted.") from exc
 
     if lockout.get("locked") and not triggers:

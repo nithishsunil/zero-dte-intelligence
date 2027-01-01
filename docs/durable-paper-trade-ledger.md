@@ -35,9 +35,14 @@ state before reporting submission success.
   lock-key permissions. The lockout object must already exist and be explicitly
   unlocked before normal guardian checks. No daily-loss trigger is active because
   a trusted daily P&L feed and configured limit have not been integrated.
-- Do not enable `ZDI_AUTO_EXECUTION_ENABLED` until closure-state reconciliation,
-  guardian concurrency controls, alerting, least-privilege IAM, and Paper integration
-  tests are complete.
+- The scan runner requires an existing `zdi/risk/entry-lockout.json` object with
+  `{"locked":false}`; missing or malformed state blocks entries. Seed this object
+  manually only after reviewing the Paper account and confirming no ZDI positions
+  or orders exist. Emergency lockout writes `{"locked":true,...}` and must only be
+  cleared after explicit operator review.
+- Do not enable `ZDI_AUTO_EXECUTION_ENABLED` until alerting, least-privilege IAM,
+  stale-lock recovery, trusted daily P&L/limit policy, and Paper integration tests
+  (including partial multi-leg fills and cancel/fill races) are complete.
 
 ## Verified close lifecycle
 
@@ -52,9 +57,10 @@ before emergency liquidation can be considered safe. A symbol with ambiguous
 manual ownership must never be closed automatically.
 
 ETag compare-and-swap protects updates to an individual ledger object from lost
-writes. It does not yet serialize the entire scan/guardian workflow or prevent
-two separate order intents from being created concurrently. A global execution
-mutex and end-to-end race tests remain required before unattended Paper use.
+writes. The shared non-expiring S3 execution mutex serializes the scan and guardian
+critical sections, preventing concurrent order-intent creation and broker actions.
+The mutex and its failure/recovery paths have unit coverage; broker-level Paper
+integration race tests remain required before unattended use.
 
 
 ## Guardian and lifecycle boundaries
@@ -64,6 +70,7 @@ whose aggregate side/quantity differs from the durable ledger. It cancels only
 orders with a ZDI client ID and closes short legs before long protective legs.
 This is not atomic: a broker may partially fill or reject a close request.
 
-Verified close/flat state is now persisted with conditional ETag updates. The shared scan/guardian mutex is now implemented. Alerting, least-privilege IAM,
-stale-lock recovery procedure, and Paper integration race tests remain required.
+Verified close/flat state is now persisted with conditional ETag updates. The
+shared scan/guardian mutex is implemented. Alerting, least-privilege IAM,
+documented stale-lock recovery, and Paper integration race tests remain required.
 Until those gates pass, the guardian must not be scheduled for unattended use.

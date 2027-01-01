@@ -1,0 +1,110 @@
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from zdi.trade_ledger import (
+    TradeLedgerError,
+    load_managed_trades,
+    record_broker_order,
+    record_order_intent,
+)
+
+CALL = "SPXW261231C07000000"
+PUT = "SPXW261231P07000000"
+
+
+class Body:
+    def __init__(self, value: bytes):
+        self.value = value
+
+    def read(self):
+        return self.value
+
+
+class FakeS3:
+    def __init__(self):
+        self.objects: dict[str, bytes] = {}
+        self.fail_put = False
+
+    def get_object(self, *, Bucket, Key):
+        if Key not in self.objects:
+            raise RuntimeError("NoSuchKey")
+        return {"Body": Body(self.objects[Key])}
+
+    def put_object(self, *, Bucket, Key, Body, **kwargs):
+        if self.fail_put:
+            raise RuntimeError("S3 unavailable")
+        if kwargs.get("IfNoneMatch") == "*" and Key in self.objects:
+            raise RuntimeError("PreconditionFailed")
+        self.objects[Key] = Body
+
+    def list_objects_v2(self, *, Bucket, Prefix, **kwargs):
+        return {"Contents": [{"Key": key} for key in self.objects if key.startswith(Prefix)], "IsTruncated": False}
+
+
+def payload():
+    return {
+        "client_order_id": "zdi-20261231-unit-test",
+        "qty": "1",
+        "order_class": "mleg",
+        "legs": [
+            {"symbol": PUT, "side": "buy", "ratio_qty": "1"},
+            {"symbol": CALL, "side": "sell", "ratio_qty": "1"},
+        ],
+    }
+
+
+def test_intent_is_persisted_with_exact_legs_before_broker_ack():
+    s3 = FakeS3()
+    record = record_order_intent(s3, "zdi-state", strategy="bear_call_credit_spread",
+                                 payload=payload(), max_loss=450)
+    assert record["status"] == "SUBMISSION_INTENT"
+    assert record["legs"] == [
+        {"symbol": PUT, "side": "long", "qty": 1, "filled_qty": 0},
+        {"symbol": CALL, "side": "short", "qty": 1, "filled_qty": 0},
+    ]
+    assert len(load_managed_trades(s3, "zdi-state")) == 1
+
+
+def test_duplicate_intent_is_rejected_not_overwritten():
+    s3 = FakeS3()
+    record_order_intent(s3, "zdi-state", strategy="test", payload=payload(), max_loss=450)
+    with pytest.raises(TradeLedgerError, match="already exists"):
+        record_order_intent(s3, "zdi-state", strategy="test", payload=payload(), max_loss=450)
+
+
+def test_s3_write_failure_blocks_intent():
+    s3 = FakeS3()
+    s3.fail_put = True
+    with pytest.raises(TradeLedgerError, match="broker submission is blocked"):
+        record_order_intent(s3, "zdi-state", strategy="test", payload=payload(), max_loss=450)
+
+
+def test_broker_response_updates_existing_intent():
+    s3 = FakeS3()
+    record_order_intent(s3, "zdi-state", strategy="test", payload=payload(), max_loss=450)
+    updated = record_broker_order(s3, "zdi-state", {
+        "client_order_id": payload()["client_order_id"], "id": "alpaca-123",
+        "status": "partially_filled", "filled_qty": "0.5", "filled_avg_price": "1.25",
+    })
+    assert updated["broker_order_id"] == "alpaca-123"
+    assert updated["filled_quantity"] == 0
+    assert updated["broker_status"] == "partially_filled"
+
+
+def test_ledger_read_failure_fails_closed():
+    class BrokenS3(FakeS3):
+        def list_objects_v2(self, *, Bucket, Prefix, **kwargs):
+            raise RuntimeError("AccessDenied")
+
+    with pytest.raises(TradeLedgerError, match="complete durable trade ledger"):
+        load_managed_trades(BrokenS3(), "zdi-state")
+
+
+def test_malformed_ledger_record_fails_closed():
+    s3 = FakeS3()
+    s3.objects["zdi/trades/zdi-20261231-unit-test.json"] = b"not-json"
+    with pytest.raises(TradeLedgerError, match="complete durable trade ledger"):
+        load_managed_trades(s3, "zdi-state")

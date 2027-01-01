@@ -24,6 +24,7 @@ from zdi.analytics import (
     is_market_snapshot_fresh,
     prepare_chain,
 )
+from zdi.entry_guard import require_entry_permission
 from zdi.ingestion import normalize_chain
 from zdi.public_data import (
     PublicAPIError,
@@ -31,7 +32,6 @@ from zdi.public_data import (
     choose_expiration,
     load_public_credentials,
 )
-from zdi.entry_guard import require_entry_permission
 from zdi.risk_settings import load_strategy_risk_limits
 from zdi.strategy import (
     evaluate_long_options,

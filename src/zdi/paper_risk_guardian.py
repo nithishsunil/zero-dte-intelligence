@@ -199,7 +199,7 @@ def execute_emergency_response(
             emergency_loss_fraction=emergency_loss_fraction,
             kill_switch=kill_switch,
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 — fail-closed guardian preflight boundary
         lockout_state = persist_entry_lockout(
             s3, bucket, [{"reason": "GUARDIAN_PREFLIGHT_FAILED", "detail": str(exc)[:300]}]
         )

@@ -101,6 +101,12 @@ Its permissions should be limited to:
 Do not grant this role Lambda deployment, SSM, or live-trading permissions. The
 workflow uses GitHub Secrets `AL_PAPER_KEY` and `AL_PAPER_SECRET`; the code
 pins Alpaca traffic to the Paper API host.
+A separate manual GitHub Actions workflow, **Initialize ZDI Paper State**, uses
+this role to seed `zdi/risk/entry-lockout.json` only if the Paper account has no
+positions, no open orders, and no non-closed ledger records. It uses an S3
+conditional create and never overwrites or clears an existing lockout. This
+initialization does not enable entries; the auto-execution and guardian-readiness
+variables remain false.
 Keep repository variables `ZDI_AUTO_EXECUTION_ENABLED`,
 `ZDI_PAPER_ACCOUNT_DEDICATED`, and `ZDI_GUARDIAN_READY` unset/false until every
 readiness gate passes. The scan workflow passes them into the runner and assumes

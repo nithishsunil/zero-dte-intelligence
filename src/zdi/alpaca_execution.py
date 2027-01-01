@@ -1,8 +1,8 @@
 """Strictly paper-only Alpaca execution for ZDI SPX options candidates.
 
 The API host is intentionally hard-coded to Alpaca's paper endpoint. There is no
-live endpoint override, no market-order path, and no order submission outside this
-module's explicit auto-execution call.
+live endpoint override or market-order entry path. Emergency liquidation uses
+Alpaca's position-close endpoint and is separate from opening-order submission.
 """
 from __future__ import annotations
 

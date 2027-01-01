@@ -311,3 +311,52 @@ def test_verified_close_marks_partially_filled_canceled_order_closed():
     })
     assert mark_guardian_trades_closed(s3, "zdi-state") == [payload()["client_order_id"]]
     assert load_managed_trades(s3, "zdi-state")[0]["status"] == "CLOSED"
+
+
+def test_stale_ack_cannot_regress_partial_fill_or_reduce_filled_quantity():
+    s3 = FakeS3()
+    record_order_intent(s3, "zdi-state", strategy="test", payload={**payload(), "qty": "2"}, max_loss=450)
+    record_broker_order(s3, "zdi-state", {
+        "client_order_id": payload()["client_order_id"],
+        "id": "alpaca-stable",
+        "status": "partially_filled",
+        "filled_qty": "1",
+    })
+    with pytest.raises(TradeLedgerError, match="cannot decrease"):
+        record_broker_order(s3, "zdi-state", {
+            "client_order_id": payload()["client_order_id"],
+            "id": "alpaca-stable",
+            "status": "accepted",
+            "filled_qty": "0",
+        })
+    with pytest.raises(TradeLedgerError, match="cannot regress"):
+        record_broker_order(s3, "zdi-state", {
+            "client_order_id": payload()["client_order_id"],
+            "id": "alpaca-stable",
+            "status": "accepted",
+            "filled_qty": "1",
+        })
+    current = load_managed_trades(s3, "zdi-state")[0]
+    assert current["status"] == "PARTIALLY_FILLED"
+    assert current["filled_quantity"] == 1
+
+
+def test_broker_order_id_is_immutable_after_first_acknowledgement():
+    s3 = FakeS3()
+    record_order_intent(s3, "zdi-state", strategy="test", payload=payload(), max_loss=450)
+    record_broker_order(s3, "zdi-state", {
+        "client_order_id": payload()["client_order_id"],
+        "id": "alpaca-original",
+        "status": "accepted",
+        "filled_qty": "0",
+    })
+    with pytest.raises(TradeLedgerError, match="Broker order ID cannot change"):
+        record_broker_order(s3, "zdi-state", {
+            "client_order_id": payload()["client_order_id"],
+            "id": "alpaca-replacement",
+            "status": "partially_filled",
+            "filled_qty": "1",
+        })
+    current = load_managed_trades(s3, "zdi-state")[0]
+    assert current["broker_order_id"] == "alpaca-original"
+    assert current["filled_quantity"] == 0

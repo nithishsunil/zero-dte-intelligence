@@ -9,6 +9,7 @@ from zdi.trade_ledger import (
     TradeLedgerError,
     load_guardian_managed_trades,
     load_managed_trades,
+    mark_guardian_trades_closed,
     reconcile_unresolved_orders,
     record_broker_order,
     record_order_intent,
@@ -272,3 +273,27 @@ def test_guardian_projection_rejects_inconsistent_per_leg_fills():
     s3.objects[key] = json.dumps(record).encode()
     with pytest.raises(TradeLedgerError, match="Per-leg filled quantities"):
         load_guardian_managed_trades(s3, "zdi-state")
+
+
+
+def test_verified_guardian_close_marks_filled_trade_closed_and_excludes_it():
+    s3 = FakeS3()
+    record_order_intent(s3, "zdi-state", strategy="test", payload=payload(), max_loss=450)
+    record_broker_order(s3, "zdi-state", {
+        "client_order_id": payload()["client_order_id"],
+        "id": "alpaca-filled",
+        "status": "filled",
+        "filled_qty": "1",
+    })
+    assert mark_guardian_trades_closed(s3, "zdi-state") == [payload()["client_order_id"]]
+    record = load_managed_trades(s3, "zdi-state")[0]
+    assert record["status"] == "CLOSED"
+    assert record["closure_verified"] is True
+    assert load_guardian_managed_trades(s3, "zdi-state") == []
+    with pytest.raises(TradeLedgerError, match="Terminal broker state"):
+        record_broker_order(s3, "zdi-state", {
+            "client_order_id": payload()["client_order_id"],
+            "id": "alpaca-stale",
+            "status": "partially_filled",
+            "filled_qty": "0",
+        })

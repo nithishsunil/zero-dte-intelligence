@@ -267,6 +267,23 @@ class AlpacaPaperClient:
             params={"client_order_id": client_order_id},
         )
 
+    def cancel_order(self, order_id: str) -> dict[str, Any]:
+        """Cancel one known order on the Alpaca Paper account."""
+        if not order_id:
+            raise AlpacaExecutionError("A broker order ID is required for cancellation.")
+        return self._request("DELETE", f"/v2/orders/{order_id}")
+
+    def close_position(self, symbol: str) -> dict[str, Any]:
+        """Submit Alpaca's broker-side market liquidation for one option position.
+
+        This is deliberately single-leg. The risk guardian orders short legs before
+        long protective legs and verifies the resulting account state.
+        """
+        if not SPXW_SYMBOL.fullmatch(symbol):
+            raise AlpacaExecutionError("Emergency liquidation is restricted to SPXW option symbols.")
+        from urllib.parse import quote
+        return self._request("DELETE", f"/v2/positions/{quote(symbol, safe='')}")
+
     def submit_order(self, payload: dict[str, Any]) -> dict[str, Any]:
         return self._request("POST", "/v2/orders", json=payload)
 

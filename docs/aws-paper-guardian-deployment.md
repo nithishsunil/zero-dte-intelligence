@@ -110,6 +110,10 @@ its policy; retain the existing trust relationship and all other restrictions:
 }
 ```
 
+Before enabling deployment, create the repository Actions variable
+`ZDI_PAPER_GUARDIAN_DEPLOYMENT_ENABLED=true`. The workflow job is skipped unless
+that variable is explicitly true, so merging code alone cannot deploy the Lambda.
+
 The `.github/workflows/deploy-paper-guardian.yml` workflow uses GitHub OIDC,
 packages the handler and required Python modules, and updates code only when the
 function already exists. It never creates the function, changes its configuration,

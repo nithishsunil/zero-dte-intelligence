@@ -73,7 +73,36 @@ The GitHub Actions scan runner needs its own least-privilege S3 permissions for
 the trade ledger, lockout object, and shared execution mutex. Do not broaden the
 existing Lambda deployment role to provide runtime state access.
 
-## 3. Create the Lambda once
+## 3. Create the separate Paper scan-runner role
+
+The scan workflow assumes `arn:aws:iam::355238284200:role/ZDI-Paper-Runner`
+only when the repository variable `ZDI_AUTO_EXECUTION_ENABLED=true`. The
+variable defaults to false, so scheduled scans remain report-only unless
+explicitly enabled.
+
+Create a separate role trusted by the existing GitHub OIDC provider
+`arn:aws:iam::355238284200:oidc-provider/token.actions.githubusercontent.com`
+with:
+
+- `aud` equal to `sts.amazonaws.com`
+- `sub` equal to
+  `repo:nithishsunil@39254130/zero-dte-intelligence@1516331044:ref:refs/heads/main`
+
+Its permissions should be limited to:
+- `s3:ListBucket` on `arn:aws:s3:::zdinithish` with
+  `s3:prefix=zdi/trades/*`
+- `s3:GetObject` and `s3:PutObject` on
+  `arn:aws:s3:::zdinithish/zdi/trades/*`,
+  `arn:aws:s3:::zdinithish/zdi/risk/entry-lockout.json`, and
+  `arn:aws:s3:::zdinithish/zdi/locks/paper-execution.json`
+- `s3:DeleteObject` only on
+  `arn:aws:s3:::zdinithish/zdi/locks/paper-execution.json`
+
+Do not grant this role Lambda deployment, SSM, or live-trading permissions. The
+workflow uses GitHub Secrets `AL_PAPER_KEY` and `AL_PAPER_SECRET`; the code
+pins Alpaca traffic to the Paper API host.
+
+## 4. Create the Lambda once
 
 Create `zdi-paper-guardian` in `us-west-2` with:
 
@@ -96,7 +125,7 @@ The guardian closes only ZDI-ledger-owned SPXW positions. A shared account with
 manual SPXW exposure is not safe because the broker position endpoint does not
 identify which order created an aggregate position.
 
-## 4. Permit code-only deployment
+## 5. Permit code-only deployment
 
 The existing GitHub OIDC role is
 `arn:aws:iam::355238284200:role/ZDI-Lambda-Deployment`. Add this statement to
@@ -120,7 +149,7 @@ function already exists. It never creates the function, changes its configuratio
 or changes IAM permissions. If the function is absent, deployment is skipped with
 a warning.
 
-## 5. Keep automation disabled until final gates pass
+## 6. Keep automation disabled until final gates pass
 
 Do **not** create an EventBridge schedule yet. Before unattended Paper entries:
 

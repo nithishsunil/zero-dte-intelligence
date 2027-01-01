@@ -26,6 +26,17 @@ def _is_spxw(symbol: str) -> bool:
     return SPXW_SYMBOL.fullmatch(symbol) is not None
 
 
+def _contains_spxw_order(order: dict[str, Any]) -> bool:
+    """Return true when a top-level or multi-leg order references an SPXW contract."""
+    if _is_spxw(str(order.get("symbol", ""))):
+        return True
+    return any(
+        _is_spxw(str(leg.get("symbol", "")))
+        for leg in (order.get("legs") or [])
+        if isinstance(leg, dict)
+    )
+
+
 def _validated_legs(trades: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """Build a unique symbol map; reject ambiguous/overlapping ownership."""
     expected: dict[str, dict[str, Any]] = {}
@@ -201,6 +212,15 @@ def execute_emergency_response(
     try:
         positions = client.get_positions()
         open_orders = client.get_orders(status="open")
+        untracked_spxw_orders = [
+            order for order in open_orders
+            if _contains_spxw_order(order)
+            and not str(order.get("client_order_id", "")).startswith(ZDI_ORDER_PREFIX)
+        ]
+        if untracked_spxw_orders:
+            raise RiskGuardianError(
+                "Untracked SPXW open orders exist outside the ZDI ledger; refusing emergency liquidation."
+            )
         triggers = evaluate_emergency_triggers(
             positions,
             managed_trades,
@@ -240,10 +260,9 @@ def execute_emergency_response(
 
     try:
         remaining_orders = client.get_orders(status="open")
-        still_open_ids = {
-            str(order.get("id")) for order in remaining_orders
-            if str(order.get("client_order_id", "")).startswith(ZDI_ORDER_PREFIX)
-        }
+        still_open_spxw = [
+            order for order in remaining_orders if _contains_spxw_order(order)
+        ]
         refreshed_positions = client.get_positions()
         expected = _validated_legs(managed_trades)
         reconciled = _reconcile_managed_positions(refreshed_positions, expected)
@@ -254,8 +273,9 @@ def execute_emergency_response(
     except Exception as exc:  # noqa: BLE001 — fail-closed boundary for SDK and transport errors
         return {"status": "LOCKED_CANCEL_UNVERIFIED", "error": str(exc), "lockout": lockout_state,
                 "cancelled_orders": cancelled, "close_requests": []}
-    if still_open_ids:
-        return {"status": "LOCKED_CANCEL_PENDING", "remaining_order_ids": sorted(still_open_ids),
+    if still_open_spxw:
+        remaining_order_ids = sorted(str(order.get("id", "unknown")) for order in still_open_spxw)
+        return {"status": "LOCKED_CANCEL_PENDING", "remaining_order_ids": remaining_order_ids,
                 "lockout": lockout_state, "cancelled_orders": cancelled, "close_requests": []}
 
     # Buy back short options first to avoid temporarily increasing uncovered short exposure.

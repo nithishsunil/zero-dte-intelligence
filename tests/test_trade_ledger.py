@@ -377,7 +377,7 @@ def test_broker_update_uses_etag_compare_and_swap():
             result = super().get_object(Bucket=Bucket, Key=Key)
             if self.race and Key.startswith("zdi/trades/"):
                 self.race = False
-                self.objects[Key] = b'{"concurrent":"writer"}'
+                self.objects[Key] = json.dumps({**json.loads(result["Body"].read().decode("utf-8")), "concurrent_marker": True}).encode("utf-8")
             return result
 
     s3 = RacingS3()

@@ -1,21 +1,30 @@
 """Strictly paper-only Alpaca execution for ZDI SPX options candidates.
 
 The API host is intentionally hard-coded to Alpaca's paper endpoint. There is no
-live endpoint override, no market-order path, and no order submission outside this
-module's explicit auto-execution call.
+live endpoint override or market-order entry path. Emergency liquidation uses
+Alpaca's position-close endpoint and is separate from opening-order submission.
 """
 from __future__ import annotations
 
 import configparser
 import hashlib
+import math
 import os
 import re
 from datetime import date, datetime, time
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 import httpx
+
+from zdi.trade_ledger import (
+    TradeLedgerError,
+    reconcile_unresolved_orders,
+    record_broker_order,
+    record_order_intent,
+)
 
 PAPER_API_URL = "https://paper-api.alpaca.markets"
 NEW_YORK = ZoneInfo("America/New_York")
@@ -26,14 +35,36 @@ class AlpacaExecutionError(RuntimeError):
     """Raised when Alpaca Paper cannot safely accept an order."""
 
 
-def load_alpaca_credentials() -> tuple[str, str]:
-    """Load paper keys from environment first, then an untracked auth.properties file."""
+def paper_guardian_ready() -> bool:
+    """Require an explicit operator attestation that the emergency guardian is live."""
+    return os.getenv("ZDI_GUARDIAN_READY", "false").strip().lower() == "true"
+
+
+def paper_account_dedicated_to_zdi() -> bool:
+    """Require an explicit attestation that this Paper account is reserved for ZDI."""
+    return os.getenv("ZDI_PAPER_ACCOUNT_DEDICATED", "false").strip().lower() == "true"
+
+
+def load_alpaca_credentials(ssm_client: Any | None = None) -> tuple[str, str]:
+    """Load Paper keys from environment/file, optionally falling back to SSM SecureString."""
     properties_path = Path(__file__).resolve().parents[2] / "auth.properties"
     parser = configparser.ConfigParser()
     if properties_path.is_file():
         parser.read(properties_path, encoding="utf-8")
     key = os.getenv("AL_PAPER_KEY") or parser.get("ALPACA", "AL_PAPER_KEY", fallback="")
     secret = os.getenv("AL_PAPER_SECRET") or parser.get("ALPACA", "AL_PAPER_SECRET", fallback="")
+    if ssm_client is not None:
+        try:
+            if not key:
+                key = ssm_client.get_parameter(
+                    Name="/zdi/alpaca/paper-key", WithDecryption=True
+                )["Parameter"]["Value"]
+            if not secret:
+                secret = ssm_client.get_parameter(
+                    Name="/zdi/alpaca/paper-secret", WithDecryption=True
+                )["Parameter"]["Value"]
+        except Exception as exc:
+            raise AlpacaExecutionError("Unable to retrieve Alpaca Paper credentials from SSM SecureString parameters.") from exc
     return key.strip().strip('"').strip("'"), secret.strip().strip('"').strip("'")
 
 
@@ -270,6 +301,20 @@ class AlpacaPaperClient:
     def submit_order(self, payload: dict[str, Any]) -> dict[str, Any]:
         return self._request("POST", "/v2/orders", json=payload)
 
+    def cancel_order(self, order_id: str) -> dict[str, Any]:
+        """Request cancellation of one broker order; caller must verify ZDI ownership."""
+        identifier = str(order_id).strip()
+        if not identifier:
+            raise AlpacaExecutionError("A broker order ID is required for cancellation.")
+        return self._request("DELETE", f"/v2/orders/{quote(identifier, safe='')}")
+
+    def close_position(self, symbol: str) -> dict[str, Any]:
+        """Close one exact SPXW position through the pinned Paper endpoint only."""
+        contract = str(symbol).strip().upper()
+        if not SPXW_SYMBOL.fullmatch(contract):
+            raise AlpacaExecutionError("Emergency position closing is restricted to exact SPXW contracts.")
+        return self._request("DELETE", f"/v2/positions/{quote(contract, safe='')}")
+
 
 def _validate_account(account: dict[str, Any], required_level: int) -> None:
     if account.get("status") not in {"ACTIVE", "PAPER_ONLY"}:
@@ -281,6 +326,18 @@ def _validate_account(account: dict[str, Any], required_level: int) -> None:
         raise AlpacaExecutionError(
             f"Alpaca Paper options level {level} is below required level {required_level}."
         )
+
+
+def calculate_daily_pnl(account: dict[str, Any]) -> float:
+    """Calculate account-wide daily P&L from Alpaca equity and prior-close equity."""
+    try:
+        equity = float(account["equity"])
+        last_equity = float(account["last_equity"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise AlpacaExecutionError("Alpaca account equity and last_equity are required for daily P&L.") from exc
+    if not math.isfinite(equity) or not math.isfinite(last_equity):
+        raise AlpacaExecutionError("Alpaca account equity values are not finite.")
+    return round(equity - last_equity, 2)
 
 
 def verify_paper_account(client: AlpacaPaperClient) -> dict[str, Any]:
@@ -327,8 +384,22 @@ def execute_qualifying_candidates(
     max_contracts: int = 1,
     now_et: datetime | None = None,
     account_snapshot: dict[str, Any] | None = None,
+    ledger_s3: Any | None = None,
+    ledger_bucket: str | None = None,
 ) -> dict[str, Any]:
     """Automatically submit only the top eligible candidate(s) to Alpaca Paper."""
+    # These are hard project safety limits, not operator-tunable defaults.
+    # Caller overrides must never permit multiple orders or contracts.
+    if min(max_orders_per_scan, max_orders_per_day, max_contracts) < 1:
+        return {
+            "status": "BLOCKED",
+            "reason": "Paper execution limits must all be positive.",
+            "orders": [],
+        }
+    max_orders_per_scan = 1
+    max_orders_per_day = 1
+    max_contracts = 1
+
     now = now_et or datetime.now(NEW_YORK)
     if now.tzinfo is None:
         now = now.replace(tzinfo=NEW_YORK)
@@ -364,6 +435,18 @@ def execute_qualifying_candidates(
             "reason": f"No candidate passed score >= {min_score:.1f}, quote freshness and risk checks.",
             "orders": [],
         }
+
+    if ledger_s3 is None or not ledger_bucket:
+        raise AlpacaExecutionError("Durable S3 trade ledger is unavailable; Paper submission is blocked.")
+    try:
+        reconciliation = reconcile_unresolved_orders(ledger_s3, ledger_bucket, client)
+    except TradeLedgerError as exc:
+        raise AlpacaExecutionError("Unresolved ZDI orders could not be reconciled; new entries are blocked.") from exc
+    if reconciliation["unresolved"]:
+        raise AlpacaExecutionError(
+            "Unresolved ZDI order intents remain; no new order may be submitted: "
+            + ", ".join(reconciliation["unresolved"])
+        )
 
     account = account_snapshot or client.get_account()
     _validate_account(account, 2)
@@ -421,8 +504,10 @@ def execute_qualifying_candidates(
         payload, max_loss = build_order_payload(
             strategy_key, candidate, expected_expiration, max_contracts=max_contracts
         )
-        risk_cap = float(risk_limits[strategy_key if strategy_key in risk_limits else "credit_spread"])
-        if max_loss > risk_cap:
+        risk_cap = risk_limits.get(strategy_key)
+        if risk_cap is None and strategy_key not in {"long_call", "long_put"}:
+            risk_cap = risk_limits.get("credit_spread")
+        if risk_cap is not None and max_loss > float(risk_cap):
             continue
         if max_loss > options_buying_power:
             continue
@@ -435,17 +520,29 @@ def execute_qualifying_candidates(
             if str(contract.get("status", "active")).lower() not in {"active", "tradable"}:
                 raise AlpacaExecutionError(f"Alpaca reports SPXW contract {symbol} is not active.")
         client_id = str(payload["client_order_id"])
+        if ledger_s3 is None or not ledger_bucket:
+            raise AlpacaExecutionError("Durable S3 trade ledger is unavailable; Paper submission is blocked.")
         existing = client.get_order_by_client_id(client_id)
         if existing:
-            submitted.append({
-                "strategy": strategy_key, "status": "ALREADY_SUBMITTED",
-                "client_order_id": client_id, "order_id": existing.get("id"),
-                "broker_status": existing.get("status"),
-                "filled_quantity": existing.get("filled_qty"),
-                "filled_average_price": existing.get("filled_avg_price"),
-            })
-            continue
+            raise AlpacaExecutionError(
+                "A broker order already exists for this deterministic client ID; reconcile it with the durable ledger before proceeding."
+            )
+        try:
+            record_order_intent(
+                ledger_s3, ledger_bucket, strategy=strategy_key,
+                payload=payload, max_loss=max_loss,
+            )
+        except TradeLedgerError as exc:
+            raise AlpacaExecutionError(
+                "Durable order intent could not be verified; no broker order was submitted."
+            ) from exc
         response = client.submit_order(payload)
+        try:
+            record_broker_order(ledger_s3, ledger_bucket, response)
+        except TradeLedgerError as exc:
+            raise AlpacaExecutionError(
+                "Alpaca may have accepted the order, but its response could not be persisted; reconciliation is mandatory and further entries are blocked."
+            ) from exc
         submitted.append({
             "strategy": strategy_key, "status": "SUBMITTED",
             "client_order_id": client_id, "order_id": response.get("id"),

@@ -15,6 +15,8 @@ from zdi.alpaca_execution import (
     AlpacaPaperClient,
     execute_qualifying_candidates,
     load_alpaca_credentials,
+    paper_account_dedicated_to_zdi,
+    paper_guardian_ready,
     verify_paper_account,
 )
 from zdi.analytics import (
@@ -24,6 +26,8 @@ from zdi.analytics import (
     is_market_snapshot_fresh,
     prepare_chain,
 )
+from zdi.entry_guard import require_entry_permission
+from zdi.execution_lock import paper_execution_lock
 from zdi.ingestion import normalize_chain
 from zdi.public_data import (
     PublicAPIError,
@@ -210,27 +214,54 @@ def main() -> int:
                 "reason": "Scan-only mode: Paper order submission stays disabled until the durable ledger, S3 lockout enforcement, and independent guardian are integrated and verified.",
                 "orders": [],
             }
+        elif not paper_account_dedicated_to_zdi():
+            execution_result = {
+                "status": "BLOCKED_ACCOUNT_OWNERSHIP",
+                "reason": "Set ZDI_PAPER_ACCOUNT_DEDICATED=true only after confirming this Alpaca Paper account has no manual SPXW positions or orders.",
+                "orders": [],
+            }
+        elif not paper_guardian_ready():
+            execution_result = {
+                "status": "BLOCKED_GUARDIAN_NOT_READY",
+                "reason": "Set ZDI_GUARDIAN_READY=true only after the Paper guardian is deployed, scheduled, and alerting is verified.",
+                "orders": [],
+            }
         else:
-            alpaca_key, alpaca_secret = load_alpaca_credentials()
-            if not alpaca_key or not alpaca_secret:
-                execution_result = {"status": "BLOCKED", "reason": "AL_PAPER_KEY and AL_PAPER_SECRET are required; no order was submitted.", "orders": []}
-            else:
-                alpaca = AlpacaPaperClient(alpaca_key, alpaca_secret)
-                try:
-                    account_summary = verify_paper_account(alpaca)
-                    execution_result = execute_qualifying_candidates(
-                        results, alpaca, expiry, limits, spot_quote_age_seconds=spot_age,
-                        min_score=float(os.getenv("ZDI_MIN_AUTO_ORDER_SCORE", "70")),
-                        max_orders_per_scan=int(os.getenv("ZDI_MAX_ORDERS_PER_SCAN", "1")),
-                        max_orders_per_day=int(os.getenv("ZDI_MAX_ORDERS_PER_DAY", "1")),
-                        max_contracts=int(os.getenv("ZDI_MAX_CONTRACTS_PER_ORDER", "1")),
-                        account_snapshot=account_summary,
-                    )
-                    execution_result["account_verification"] = account_summary
-                except (AlpacaExecutionError, ValueError, TypeError) as exc:
-                    execution_result = {"status": "BLOCKED", "reason": str(exc), "orders": []}
-                finally:
-                    alpaca.close()
+            # One S3 mutex serializes scan submissions against the emergency guardian.
+            try:
+                import boto3
+                state_bucket = os.getenv("ZDI_STATE_BUCKET", "").strip()
+                state_s3 = boto3.client("s3")
+                with paper_execution_lock(state_s3, state_bucket):
+                    require_entry_permission(state_s3, state_bucket)
+                    alpaca_key, alpaca_secret = load_alpaca_credentials()
+                    if not alpaca_key or not alpaca_secret:
+                        execution_result = {"status": "BLOCKED", "reason": "AL_PAPER_KEY and AL_PAPER_SECRET are required; no order was submitted.", "orders": []}
+                    else:
+                        alpaca = AlpacaPaperClient(alpaca_key, alpaca_secret)
+                        try:
+                            account_summary = verify_paper_account(alpaca)
+                            execution_result = execute_qualifying_candidates(
+                                results, alpaca, expiry, limits, spot_quote_age_seconds=spot_age,
+                                min_score=float(os.getenv("ZDI_MIN_AUTO_ORDER_SCORE", "70")),
+                                max_orders_per_scan=int(os.getenv("ZDI_MAX_ORDERS_PER_SCAN", "1")),
+                                max_orders_per_day=int(os.getenv("ZDI_MAX_ORDERS_PER_DAY", "1")),
+                                max_contracts=int(os.getenv("ZDI_MAX_CONTRACTS_PER_ORDER", "1")),
+                                account_snapshot=account_summary,
+                                ledger_s3=state_s3,
+                                ledger_bucket=state_bucket,
+                            )
+                            execution_result["account_verification"] = account_summary
+                        except (AlpacaExecutionError, ValueError, TypeError) as exc:
+                            execution_result = {"status": "BLOCKED", "reason": str(exc), "orders": []}
+                        finally:
+                            alpaca.close()
+            except Exception as exc:  # noqa: BLE001 — lock or state uncertainty blocks entries
+                execution_result = {
+                    "status": "BLOCKED_BY_ENTRY_GUARD",
+                    "reason": "Persistent lockout or Paper execution mutex failed: " + str(exc),
+                    "orders": [],
+                }
         out = Path(args.output_dir)
         write_report(out, expiry, quote, market, readiness, limits, results, execution_result, samples, bars, chain)
         print("ZDI FULL STRATEGY SCAN COMPLETE · regime " + str(market["regime"]) + " · readiness " + str(readiness["status"]))
@@ -238,7 +269,7 @@ def main() -> int:
             print(name + ": " + result["status"] + " (" + str(result.get("candidate_count", 0)) + ")")
         print("Alpaca Paper execution: " + str(execution_result.get("status")) + " · " + str(execution_result.get("reason", "")))
         print("Report: " + str(out))
-        return 0 if execution_result.get("status") != "BLOCKED" else 1
+        return 1 if str(execution_result.get("status", "")).startswith("BLOCKED") else 0
     except (PublicAPIError, ValueError, TypeError, KeyError) as exc:
         print("FAIL: " + str(exc))
         return 1

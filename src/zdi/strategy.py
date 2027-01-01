@@ -562,8 +562,8 @@ def evaluate_long_options(
     side = "call" if regime == "BULLISH" else "put"
     strategy = "LONG CALL" if side == "call" else "LONG PUT"
     risk_cap = max_risk_per_call if side == "call" else max_risk_per_put
-    if risk_cap is None or not pd.notna(risk_cap) or risk_cap <= 0:
-        return {"status": "WAIT", "reason": "A positive per-strategy premium-risk cap is required.", "candidates": []}
+    if risk_cap is not None and (not pd.notna(risk_cap) or risk_cap <= 0):
+        return {"status": "WAIT", "reason": "Configured per-strategy premium-risk cap is invalid.", "candidates": []}
     data = chain.copy()
     for col in ("strike", "bid", "ask", "delta"):
         data[col] = pd.to_numeric(data[col], errors="coerce")
@@ -589,7 +589,7 @@ def evaluate_long_options(
     for _, row in data.iterrows():
         debit = float(row["ask"])
         premium_risk = round(debit * multiplier * contracts, 2)
-        if premium_risk > risk_cap:
+        if risk_cap is not None and premium_risk > risk_cap:
             continue
         strike = float(row["strike"])
         distance = abs(strike - spot)
@@ -603,7 +603,12 @@ def evaluate_long_options(
         atm_score = max(0.0, 100.0 * (1.0 - distance_pct / 0.015))
         freshness_score = max(0.0, 100.0 * (1.0 - quote_age / 120.0)) if quote_age is not None else 0.0
         spread_score = max(0.0, 100.0 * (1.0 - spread_pct / 0.10)) if spread_pct is not None else 0.0
-        risk_score = max(0.0, 100.0 * (1.0 - abs(premium_risk / risk_cap - 0.60) / 0.60))
+        # Without an optional debit ceiling, do not penalize a long option for
+        # premium size: its full debit is explicitly the maximum acceptable loss.
+        risk_score = (
+            max(0.0, 100.0 * (1.0 - abs(premium_risk / risk_cap - 0.60) / 0.60))
+            if risk_cap is not None else 100.0
+        )
         score = delta_score * 0.30 + atm_score * 0.20 + freshness_score * 0.20 + spread_score * 0.15 + risk_score * 0.15
         times = pd.to_datetime([row.get("bid_timestamp"), row.get("ask_timestamp")], errors="coerce", utc=True)
         valid_times = [stamp for stamp in times if not pd.isna(stamp)]
@@ -621,17 +626,36 @@ def evaluate_long_options(
             "spx_spot": float(spot), "distance_points": distance, "distance_pct": distance_pct,
             "quote_age_seconds": quote_age,
             "quote_timestamp_oldest": min(valid_times).isoformat() if len(valid_times) == 2 else None,
-            "spot_quote_age_seconds": spot_quote_age_seconds, "risk_cap": float(risk_cap),
-            "risk_cap_passed": premium_risk <= risk_cap, "ranking_score": round(score, 2),
+            "spot_quote_age_seconds": spot_quote_age_seconds,
+            "risk_cap": float(risk_cap) if risk_cap is not None else None,
+            "risk_cap_policy": "CONFIGURED_CEILING" if risk_cap is not None else "FULL_PREMIUM_ACCEPTED",
+            "risk_cap_passed": risk_cap is None or premium_risk <= risk_cap,
+            "ranking_score": round(score, 2),
             "ranking_components": {"delta_fit": delta_score, "atm_proximity": atm_score, "quote_freshness": freshness_score, "spread_quality": spread_score, "risk_budget_fit": risk_score},
             "ranking_reason": "Composite " + format(score, ".1f") + "/100: delta fit " + format(delta_score, ".0f") + ", ATM proximity " + format(atm_score, ".0f") + ", quote freshness " + format(freshness_score, ".0f") + ", spread quality " + format(spread_score, ".0f") + ", risk-budget fit " + format(risk_score, ".0f") + ".",
             "evaluated_at_et": now_et.isoformat(), "entry_window_et": "09:45-14:30",
             "entry_window_status": "OPEN" if window_open else "CLOSED", "entry_eligible_now": window_open,
             "time_exit_reference_et": "16:00", "research_only": True, "paper_journal_supported": False,
-            "entry_condition": "Research only: refresh option and SPX quotes during 09:45-14:30 ET; confirm the sampled " + regime + " regime remains intact, recheck ask debit and total premium risk against the configured cap, and independently review liquidity. No entry is automatic.",
+            "entry_condition": (
+                "Research only: refresh option and SPX quotes during 09:45-14:30 ET; "
+                "confirm the sampled " + regime + " regime remains intact, recheck the ask debit "
+                "and ensure sufficient Paper buying power. Full debit is the maximum loss; "
+                "no arbitrary default premium ceiling applies. No entry is automatic."
+                if risk_cap is None else
+                "Research only: refresh option and SPX quotes during 09:45-14:30 ET; "
+                "confirm the sampled " + regime + " regime remains intact, recheck ask debit "
+                "and total premium risk against the configured cap, and independently review liquidity. "
+                "No entry is automatic."
+            ),
         })
     if not candidates:
-        return {"status": "WAIT", "reason": strategy + " candidates exceeded the configured total premium-risk cap of " + format(risk_cap, ",.0f") + ".", "candidates": []}
+        reason = (
+            strategy + " candidates exceeded the configured total premium-risk cap of "
+            + format(risk_cap, ",.0f") + "."
+            if risk_cap is not None else
+            "No eligible " + side + " contracts remain after quote, liquidity and delta filters."
+        )
+        return {"status": "WAIT", "reason": reason, "candidates": []}
     candidates.sort(key=lambda item: (-item["ranking_score"], item["premium_risk"], item["distance_points"]))
     for rank, item in enumerate(candidates, start=1):
         item["rank"] = rank

@@ -54,3 +54,18 @@ def test_long_options_fail_closed_on_stale_quotes_and_risk_cap():
     capped = evaluate_long_options(_chain(), {"regime": "BULLISH"}, 7000, max_risk_per_call=500)
     assert stale["status"] == "WAIT" and capped["status"] == "WAIT"
     assert "risk cap" in capped["reason"]
+
+def test_long_option_defaults_to_full_premium_without_arbitrary_ceiling():
+    result = evaluate_long_options(
+        _chain(),
+        {"regime": "BULLISH"},
+        7000,
+        expected_expiration="2026-12-31",
+    )
+    assert result["status"] == "CANDIDATES"
+    best = result["candidates"][0]
+    assert best["premium_risk"] == 1020
+    assert best["max_loss"] == 1020
+    assert best["risk_cap"] is None
+    assert best["risk_cap_policy"] == "FULL_PREMIUM_ACCEPTED"
+    assert best["risk_cap_passed"] is True

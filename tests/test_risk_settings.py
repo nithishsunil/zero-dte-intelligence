@@ -38,8 +38,8 @@ def _clear_risk_env(monkeypatch):
 def test_per_strategy_defaults(monkeypatch):
     _clear_risk_env(monkeypatch)
     assert load_strategy_risk_limits() == DEFAULT_RISK_LIMITS
-    assert DEFAULT_RISK_LIMITS["long_call"] == 1000
-    assert DEFAULT_RISK_LIMITS["long_put"] == 1000
+    assert DEFAULT_RISK_LIMITS["long_call"] is None
+    assert DEFAULT_RISK_LIMITS["long_put"] is None
 
 
 def test_legacy_setting_is_fallback_for_credit_and_neutral(monkeypatch):
@@ -47,7 +47,8 @@ def test_legacy_setting_is_fallback_for_credit_and_neutral(monkeypatch):
     monkeypatch.setenv("ZDI_MAX_RISK_PER_SPREAD", "750")
     limits = load_strategy_risk_limits()
     assert [limits[key] for key in ("credit_spread", "iron_condor", "iron_butterfly")] == [750] * 3
-    assert limits["long_call"] == limits["long_put"] == 1000
+    assert limits["long_call"] is None
+    assert limits["long_put"] is None
 
 
 def test_strategy_override_takes_precedence(monkeypatch):

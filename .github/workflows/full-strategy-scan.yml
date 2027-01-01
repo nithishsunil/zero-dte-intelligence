@@ -6,7 +6,8 @@ concurrency:
 
 on:
   schedule:
-    - cron: "*/30 13-20 * * 1-5"
+    # Broad UTC window covers both EST and EDT; application market-hours checks filter outside session.
+    - cron: "*/30 13-21 * * 1-5"
   workflow_dispatch:
     inputs:
       sample_minutes:
@@ -22,6 +23,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write
 
 jobs:
   full-strategy-scan:
@@ -32,7 +34,10 @@ jobs:
       PUBLIC_ACCOUNT_NUMBER: ${{ secrets.PUBLIC_ACCOUNT_NUMBER }}
       AL_PAPER_KEY: ${{ secrets.AL_PAPER_KEY }}
       AL_PAPER_SECRET: ${{ secrets.AL_PAPER_SECRET }}
-      ZDI_AUTO_EXECUTION_ENABLED: "false"
+      ZDI_AUTO_EXECUTION_ENABLED: ${{ vars.ZDI_AUTO_EXECUTION_ENABLED || 'false' }}
+      ZDI_PAPER_ACCOUNT_DEDICATED: ${{ vars.ZDI_PAPER_ACCOUNT_DEDICATED || 'false' }}
+      ZDI_GUARDIAN_READY: ${{ vars.ZDI_GUARDIAN_READY || 'false' }}
+      ZDI_STATE_BUCKET: zdinithish
       ZDI_MAX_RISK_PER_CREDIT_SPREAD: ${{ vars.ZDI_MAX_RISK_PER_CREDIT_SPREAD }}
       ZDI_MAX_RISK_PER_IRON_CONDOR: ${{ vars.ZDI_MAX_RISK_PER_IRON_CONDOR }}
       ZDI_MAX_RISK_PER_IRON_BUTTERFLY: ${{ vars.ZDI_MAX_RISK_PER_IRON_BUTTERFLY }}
@@ -54,12 +59,32 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e .
-      - name: Validate credentials
+      - name: Validate credentials and execution safety
         run: |
           if [ -z "$PUBLIC_SECRET_KEY" ] || [ -z "$PUBLIC_ACCOUNT_NUMBER" ]; then
             echo "::error::Add PUBLIC_SECRET_KEY and PUBLIC_ACCOUNT_NUMBER to repository Actions secrets."
             exit 2
           fi
+          if [ "$ZDI_AUTO_EXECUTION_ENABLED" = "true" ]; then
+            if [ -z "$AL_PAPER_KEY" ] || [ -z "$AL_PAPER_SECRET" ]; then
+              echo "::error::Add AL_PAPER_KEY and AL_PAPER_SECRET to repository Actions secrets."
+              exit 2
+            fi
+            if [ "$ZDI_PAPER_ACCOUNT_DEDICATED" != "true" ]; then
+              echo "::error::Paper entries require ZDI_PAPER_ACCOUNT_DEDICATED=true."
+              exit 2
+            fi
+            if [ "$ZDI_GUARDIAN_READY" != "true" ]; then
+              echo "::error::Paper entries require ZDI_GUARDIAN_READY=true after guardian deployment, scheduling, and alert verification."
+              exit 2
+            fi
+          fi
+      - name: Configure AWS state access with GitHub OIDC
+        if: env.ZDI_AUTO_EXECUTION_ENABLED == 'true'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::355238284200:role/ZDI-Paper-Runner
+          aws-region: us-west-2
       - name: Run full strategy scan (Paper order submission paused)
         run: |
           python scripts/run_strategy_scan.py \

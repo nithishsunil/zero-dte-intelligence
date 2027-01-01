@@ -239,7 +239,10 @@ def execute_emergency_response(
                 "lockout": lockout_state, "cancelled_orders": [], "close_requests": []}
 
     if lockout.get("locked") and not triggers:
-        return {"status": "LOCKED_OUT", "lockout": lockout, "cancelled_orders": [], "close_requests": []}
+        # A prior emergency may have stopped midway through a cancel/fill/close
+        # race. Keep reconciling and liquidating verified ZDI-owned exposure on
+        # every guardian run until the broker is confirmed flat. Never unlock.
+        triggers.append({"reason": "PERSISTENT_LOCKOUT_RECOVERY", "scope": "ALL_ZDI"})
     if not triggers:
         return {"status": "NO_EMERGENCY", "cancelled_orders": [], "close_requests": []}
 

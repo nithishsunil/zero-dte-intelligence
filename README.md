@@ -37,8 +37,9 @@ MAX_RISK_PER_SPREAD = 500
 MAX_RISK_PER_CREDIT_SPREAD = 500
 MAX_RISK_PER_IRON_CONDOR = 500
 MAX_RISK_PER_IRON_BUTTERFLY = 500
-MAX_RISK_PER_LONG_CALL = 1000
-MAX_RISK_PER_LONG_PUT = 1000
+; Optional long-option debit ceilings. Omit both to accept full premium as maximum loss.
+; MAX_RISK_PER_LONG_CALL = 1000
+; MAX_RISK_PER_LONG_PUT = 1000
 ```
 
 The loaders read this file automatically. Environment variables take precedence and support GitHub Actions. In GitHub repository Actions secrets, use the same names: `AL_PAPER_KEY` and `AL_PAPER_SECRET`. Never use live Alpaca credentials. Both `PUBLIC_ACCOUNT_NUMBER` and the older `PUBLIC_ACCOUNT_ID` environment/property alias are accepted. The file is ignored by Git; never commit it or share its contents. The optional `[TRADINGVIEW]` section is not read by ZDI.
@@ -62,7 +63,7 @@ TradingView's terms restrict automated extraction, undocumented endpoints, and n
 - Hosted execution is paper-only and pinned to Alpaca's paper API endpoint; there is no live endpoint or live credential path.
 - No naked short calls or puts in future strategy modules.
 - Missing or stale timestamps remain visible; unknown freshness is never labelled live.
-- The candidate selector uses configurable per-strategy maximum estimated-loss filters. Defaults are $500 for credit spreads, iron condors and iron butterflies, and $1,000 for Long Calls and Long Puts. Set MAX_RISK_PER_CREDIT_SPREAD, MAX_RISK_PER_IRON_CONDOR, MAX_RISK_PER_IRON_BUTTERFLY, MAX_RISK_PER_LONG_CALL or MAX_RISK_PER_LONG_PUT under [RISK] in the untracked auth.properties file. Matching GitHub Actions overrides are ZDI_MAX_RISK_PER_CREDIT_SPREAD, ZDI_MAX_RISK_PER_IRON_CONDOR, ZDI_MAX_RISK_PER_IRON_BUTTERFLY, ZDI_MAX_RISK_PER_LONG_CALL and ZDI_MAX_RISK_PER_LONG_PUT. The legacy MAX_RISK_PER_SPREAD / ZDI_MAX_RISK_PER_SPREAD remains supported as a shared fallback for the three existing spread/neutral strategies; a strategy-specific setting takes precedence. Long-option limits are independent. These are research-candidate filters based on displayed bid/ask estimates, not account-level risk controls or execution safeguards. The discussed $5,000 capital budget and $2,000 daily-loss limit remain provisional research inputs, not active execution controls.
+- The candidate selector uses configurable per-strategy maximum estimated-loss filters. Defaults are $500 for credit spreads, iron condors and iron butterflies. Long Calls and Long Puts have no arbitrary default debit ceiling: the full premium paid is the maximum acceptable loss, and the actual debit is recorded as max loss. You may optionally impose a separate long-option ceiling with MAX_RISK_PER_LONG_CALL or MAX_RISK_PER_LONG_PUT under [RISK] in the untracked auth.properties file, or ZDI_MAX_RISK_PER_LONG_CALL / ZDI_MAX_RISK_PER_LONG_PUT in GitHub Actions. The legacy MAX_RISK_PER_SPREAD / ZDI_MAX_RISK_PER_SPREAD remains supported as a shared fallback for credit spreads, iron condors and iron butterflies; strategy-specific settings take precedence. These filters are not account-level risk controls or execution safeguards. The discussed $5,000 capital budget and $2,000 daily-loss limit remain provisional research inputs, not active execution controls.
 
 
 ## Live SPX tape and gamma levels
@@ -96,7 +97,7 @@ When the sampled SPX regime is neutral/mixed, the dashboard evaluates defined-ri
 
 ## Long call and long put debit candidates
 
-In a bullish sampled regime, ZDI ranks outright long calls; in a bearish sampled regime, it ranks outright long puts. The ask is the conservative entry debit. Total premium risk is ask multiplied by contract multiplier and quantity; it is checked against independent $1,000 default caps for calls and puts. Break-even is strike plus debit for calls and strike minus debit for puts. Long-call profit is theoretically unlimited; long-put profit is capped by the strike value if SPX settles at zero. Ranking balances delta fit, ATM proximity, quote freshness, displayed spread quality and risk-budget fit. Scores are heuristics, not probabilities or validated predictive edges.
+In a bullish sampled regime, ZDI ranks outright long calls; in a bearish sampled regime, it ranks outright long puts. The ask is the conservative entry debit. Total premium risk is ask multiplied by contract multiplier and quantity, and that full debit is the maximum loss. No default dollar ceiling applies; an optional explicit long-option ceiling may be configured. Break-even is strike plus debit for calls and strike minus debit for puts. Long-call profit is theoretically unlimited; long-put profit is capped by the strike value if SPX settles at zero. Ranking balances delta fit, ATM proximity, quote freshness and displayed spread quality; without an optional ceiling, premium size does not impose an arbitrary penalty. Scores are heuristics, not probabilities or validated predictive edges.
 
 Long options require exact same-day expiry, fresh/valid/liquid quotes, positive ask and directionally consistent delta. They are displayed separately from credit spreads and are not added to the credit-only manual paper journal. The hosted runner can submit them as single-leg Alpaca Paper limit orders; fees, slippage and actual fills remain broker-dependent.
 

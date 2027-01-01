@@ -9,8 +9,9 @@ import json
 import math
 from datetime import UTC, datetime
 from typing import Any
+import re
 
-from zdi.alpaca_execution import SPXW_SYMBOL
+SPXW_SYMBOL = re.compile(r"^SPXW(\\d{6})([CP])\\d{8}$")
 
 LOCKOUT_KEY = "zdi/risk/entry-lockout.json"
 ZDI_ORDER_PREFIX = "zdi-"

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 
 import pytest
@@ -35,13 +36,19 @@ class FakeS3:
     def get_object(self, *, Bucket, Key):
         if Key not in self.objects:
             raise ClientError({"Error": {"Code": "NoSuchKey", "Message": "missing"}}, "GetObject")
-        return {"Body": Body(self.objects[Key])}
+        value = self.objects[Key]
+        return {"Body": Body(value), "ETag": '"' + hashlib.md5(value).hexdigest() + '"'}
 
     def put_object(self, *, Bucket, Key, Body, **kwargs):
         if self.fail_put:
             raise RuntimeError("S3 unavailable")
         if kwargs.get("IfNoneMatch") == "*" and Key in self.objects:
             raise RuntimeError("PreconditionFailed")
+        if kwargs.get("IfMatch"):
+            current = self.objects.get(Key)
+            current_etag = '"' + hashlib.md5(current).hexdigest() + '"' if current is not None else None
+            if current_etag != kwargs["IfMatch"]:
+                raise RuntimeError("PreconditionFailed")
         self.objects[Key] = Body
 
     def list_objects_v2(self, *, Bucket, Prefix, **kwargs):
@@ -360,3 +367,51 @@ def test_broker_order_id_is_immutable_after_first_acknowledgement():
     current = load_managed_trades(s3, "zdi-state")[0]
     assert current["broker_order_id"] == "alpaca-original"
     assert current["filled_quantity"] == 0
+
+
+def test_broker_update_uses_etag_compare_and_swap():
+    class RacingS3(FakeS3):
+        race = False
+
+        def get_object(self, *, Bucket, Key):
+            result = super().get_object(Bucket=Bucket, Key=Key)
+            if self.race and Key.startswith("zdi/trades/"):
+                self.race = False
+                self.objects[Key] = b'{"concurrent":"writer"}'
+            return result
+
+    s3 = RacingS3()
+    record_order_intent(s3, "zdi-state", strategy="test", payload=payload(), max_loss=450)
+    s3.race = True
+    with pytest.raises(TradeLedgerError, match="changed concurrently"):
+        record_broker_order(s3, "zdi-state", {
+            "client_order_id": payload()["client_order_id"],
+            "id": "alpaca-race",
+            "status": "filled",
+            "filled_qty": "1",
+        })
+    assert s3.objects["zdi/trades/" + payload()["client_order_id"] + ".json"] == b'{"concurrent":"writer"}'
+
+
+def test_verified_close_uses_etag_compare_and_swap():
+    class RacingS3(FakeS3):
+        race = False
+
+        def get_object(self, *, Bucket, Key):
+            result = super().get_object(Bucket=Bucket, Key=Key)
+            if self.race and Key.startswith("zdi/trades/"):
+                self.race = False
+                self.objects[Key] = b'{"concurrent":"writer"}'
+            return result
+
+    s3 = RacingS3()
+    record_order_intent(s3, "zdi-state", strategy="test", payload=payload(), max_loss=450)
+    record_broker_order(s3, "zdi-state", {
+        "client_order_id": payload()["client_order_id"],
+        "id": "alpaca-filled",
+        "status": "filled",
+        "filled_qty": "1",
+    })
+    s3.race = True
+    with pytest.raises(TradeLedgerError, match="Broker-flat state was verified"):
+        mark_guardian_trades_closed(s3, "zdi-state")

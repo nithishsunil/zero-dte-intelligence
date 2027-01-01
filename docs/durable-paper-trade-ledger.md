@@ -77,6 +77,7 @@ and quantity. If some legs are missing but at least one managed leg remains, the
 guardian closes the visible residual legs; if no positions are visible despite a
 filled ledger, it keeps the lockout active rather than marking the trade closed.
 This is not atomic: a broker may partially fill or reject a close request.
+The close-position API accepts the contract symbol and optional quantity/percentage, but this client supplies no limit price; Alpaca controls the generated liquidation order. Paper fills can therefore differ from the last quote, and the same behavior would require explicit review before any live use.
 
 Verified close/flat state is now persisted with conditional ETag updates. The
 shared scan/guardian mutex is implemented. Alerting, least-privilege IAM,

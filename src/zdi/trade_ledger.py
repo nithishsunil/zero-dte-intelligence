@@ -56,6 +56,7 @@ def _legs_from_payload(payload: dict[str, Any]) -> list[dict[str, Any]]:
         legs.append({
             "symbol": symbol,
             "side": "long" if side == "buy" else "short",
+            "ratio_qty": ratio,
             "qty": quantity * ratio,
             "filled_qty": 0,
         })
@@ -125,14 +126,32 @@ def record_broker_order(s3: Any, bucket: str, response: dict[str, Any]) -> dict[
         raise TradeLedgerError("Cannot update broker state without the matching durable intent.") from exc
     if not isinstance(record, dict) or record.get("client_order_id") != client_id:
         raise TradeLedgerError("Durable intent record is malformed or mismatched.")
-    record.update({
-        "status": "BROKER_ACKNOWLEDGED",
-        "broker_order_id": response.get("id"),
-        "broker_status": response.get("status"),
-        "filled_quantity": int(float(response.get("filled_qty") or 0)),
-        "filled_average_price": response.get("filled_avg_price"),
-        "updated_at": datetime.now(UTC).isoformat(),
-    })
+    try:
+        filled_quantity = int(float(response.get("filled_qty") or 0))
+        order_quantity = int(record["quantity"])
+        if filled_quantity < 0 or filled_quantity > order_quantity:
+            raise ValueError("Broker filled quantity is outside the original order quantity.")
+        broker_status = str(response.get("status") or "").lower()
+        lifecycle = {
+            "filled": "FILLED",
+            "partially_filled": "PARTIALLY_FILLED",
+            "canceled": "CANCELED",
+            "cancelled": "CANCELED",
+            "rejected": "REJECTED",
+            "expired": "EXPIRED",
+        }.get(broker_status, "BROKER_ACKNOWLEDGED" if broker_status else "BROKER_STATE_UNKNOWN")
+        for leg in record["legs"]:
+            leg["filled_qty"] = filled_quantity * int(leg["ratio_qty"])
+        record.update({
+            "status": lifecycle,
+            "broker_order_id": response.get("id"),
+            "broker_status": broker_status or None,
+            "filled_quantity": filled_quantity,
+            "filled_average_price": response.get("filled_avg_price"),
+            "updated_at": datetime.now(UTC).isoformat(),
+        })
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
+        raise TradeLedgerError("Broker fill metadata is invalid; ledger state is not updated.") from exc
     try:
         s3.put_object(
             Bucket=bucket,
@@ -169,6 +188,22 @@ def load_managed_trades(s3: Any, bucket: str) -> list[dict[str, Any]]:
                     raise TradeLedgerError("Durable trade ledger key and client order ID do not match.")
                 if not isinstance(row.get("legs"), list) or not row["legs"]:
                     raise TradeLedgerError("Durable trade ledger record has no exact option legs.")
+                if row.get("status") not in {
+                    "SUBMISSION_INTENT", "BROKER_ACKNOWLEDGED", "BROKER_STATE_UNKNOWN",
+                    "PARTIALLY_FILLED", "FILLED", "CANCELED", "REJECTED", "EXPIRED",
+                }:
+                    raise TradeLedgerError("Durable trade ledger record has an unknown lifecycle status.")
+                for leg in row["legs"]:
+                    if (
+                        not isinstance(leg, dict)
+                        or not SPXW_SYMBOL.fullmatch(str(leg.get("symbol", "")))
+                        or leg.get("side") not in {"long", "short"}
+                        or int(leg.get("ratio_qty", 0)) <= 0
+                        or int(leg.get("qty", 0)) <= 0
+                        or int(leg.get("filled_qty", -1)) < 0
+                        or int(leg.get("filled_qty", -1)) > int(leg.get("qty", 0))
+                    ):
+                        raise TradeLedgerError("Durable trade ledger contains an invalid option leg.")
                 records.append(row)
             if not page.get("IsTruncated"):
                 break

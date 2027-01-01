@@ -126,7 +126,7 @@ def record_broker_order(s3: Any, bucket: str, response: dict[str, Any]) -> dict[
         raise TradeLedgerError("Cannot update broker state without the matching durable intent.") from exc
     if not isinstance(record, dict) or record.get("client_order_id") != client_id:
         raise TradeLedgerError("Durable intent record is malformed or mismatched.")
-    if record.get("status") in {"FILLED", "CANCELED", "REJECTED", "EXPIRED"}:
+    if record.get("status") in {"FILLED", "CANCELED", "REJECTED", "EXPIRED", "CLOSED"}:
         raise TradeLedgerError("Terminal broker state cannot be overwritten by a later or stale response.")
     try:
         raw_filled_quantity = float(response.get("filled_qty") or 0)
@@ -195,7 +195,7 @@ def load_managed_trades(s3: Any, bucket: str) -> list[dict[str, Any]]:
                     raise TradeLedgerError("Durable trade ledger record has no exact option legs.")
                 if row.get("status") not in {
                     "SUBMISSION_INTENT", "BROKER_ACKNOWLEDGED", "BROKER_STATE_UNKNOWN",
-                    "PARTIALLY_FILLED", "FILLED", "CANCELED", "REJECTED", "EXPIRED", "CLOSED", "CLOSED",
+                    "PARTIALLY_FILLED", "FILLED", "CANCELED", "REJECTED", "EXPIRED", "CLOSED",
                 }:
                     raise TradeLedgerError("Durable trade ledger record has an unknown lifecycle status.")
                 for leg in row["legs"]:

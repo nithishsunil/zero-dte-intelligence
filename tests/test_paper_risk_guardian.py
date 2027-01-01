@@ -179,3 +179,14 @@ def test_broker_quantity_mismatch_persists_lockout_without_closing_symbol():
     assert result["status"] == "LOCKED_PREFLIGHT_FAILED"
     assert client.closed == []
     assert entry_allowed(s3, "zdinithish") is False
+
+
+
+def test_untracked_spxw_position_blocks_emergency_close_and_keeps_lockout():
+    s3 = FakeS3()
+    manual_spxw = "SPXW261231C07100000"
+    client = FakeClient(positions=[position(manual_spxw, "long", -50)])
+    result = execute_emergency_response(client, s3, "zdinith", [], kill_switch=True)
+    assert result["status"] == "LOCKED_PREFLIGHT_FAILED"
+    assert client.closed == []
+    assert entry_allowed(s3, "zdinith") is False

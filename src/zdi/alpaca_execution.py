@@ -338,6 +338,18 @@ def execute_qualifying_candidates(
     ledger_bucket: str | None = None,
 ) -> dict[str, Any]:
     """Automatically submit only the top eligible candidate(s) to Alpaca Paper."""
+    # These are hard project safety limits, not operator-tunable defaults.
+    # Caller overrides must never permit multiple orders or contracts.
+    if min(max_orders_per_scan, max_orders_per_day, max_contracts) < 1:
+        return {
+            "status": "BLOCKED",
+            "reason": "Paper execution limits must all be positive.",
+            "orders": [],
+        }
+    max_orders_per_scan = 1
+    max_orders_per_day = 1
+    max_contracts = 1
+
     now = now_et or datetime.now(NEW_YORK)
     if now.tzinfo is None:
         now = now.replace(tzinfo=NEW_YORK)

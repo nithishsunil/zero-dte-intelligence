@@ -37,7 +37,10 @@ st.title("ZeroDTE Intelligence")
 st.caption("Standalone SPX/SPXW research dashboard · MVP 0.3 · Read-only market data")
 RISK_LIMITS = load_strategy_risk_limits()
 MAX_RISK_PER_SPREAD = RISK_LIMITS["credit_spread"]
-st.caption("Candidate risk limits (research filters): " + " · ".join(f"{name.replace('_', ' ').title()} ${amount:,.0f}" for name, amount in RISK_LIMITS.items()))
+st.caption("Candidate risk limits (research filters): " + " · ".join(
+    f"{name.replace('_', ' ').title()} " + ("full premium paid (maximum loss)" if amount is None else f"${amount:,.0f}")
+    for name, amount in RISK_LIMITS.items()
+))
 
 with st.sidebar:
     st.header("Market data")

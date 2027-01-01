@@ -60,6 +60,15 @@ def _reconcile_managed_positions(
 ) -> dict[str, dict[str, Any]]:
     """Verify each live managed symbol's full aggregated position belongs to ZDI."""
     live_by_symbol = {str(row.get("symbol")): row for row in positions}
+    unknown_spxw = sorted(
+        symbol for symbol in live_by_symbol
+        if _is_spxw(symbol) and symbol not in expected
+    )
+    if unknown_spxw:
+        raise RiskGuardianError(
+            "Untracked SPXW positions exist outside the durable ZDI ledger; refusing to claim safe ownership: "
+            + ", ".join(unknown_spxw)
+        )
     reconciled: dict[str, dict[str, Any]] = {}
     for symbol, ownership in expected.items():
         row = live_by_symbol.get(symbol)
@@ -268,7 +277,10 @@ def execute_emergency_response(
     except Exception as exc:  # noqa: BLE001 — fail-closed boundary for SDK and transport errors
         return {"status": "LOCKED_CLOSE_UNVERIFIED", "error": str(exc), "lockout": lockout_state,
                 "cancelled_orders": cancelled, "close_requests": close_requests}
-    residual = sorted(symbol for symbol in expected if symbol in remaining_by_symbol)
+    residual = sorted(
+        symbol for symbol in remaining_by_symbol
+        if _is_spxw(symbol)
+    )
     if residual:
         return {"status": "LOCKED_CLOSE_PENDING", "remaining_symbols": residual,
                 "lockout": lockout_state, "cancelled_orders": cancelled, "close_requests": close_requests}

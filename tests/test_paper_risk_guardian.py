@@ -157,9 +157,10 @@ def test_unrelated_positions_and_orders_are_never_touched():
         orders=[{"id": "manual", "client_order_id": "manual-order"}],
     )
     result = execute_emergency_response(client, s3, "zdinith", [managed_trade()], kill_switch=True)
-    assert result["status"] == "EMERGENCY_CLOSED"
+    assert result["status"] == "LOCKED_CANCEL_UNVERIFIED"
     assert client.cancelled == []
     assert client.closed == []
+    assert entry_allowed(s3, "zdinith") is False
 
 
 def test_protective_longs_wait_until_short_buybacks_are_confirmed_flat():

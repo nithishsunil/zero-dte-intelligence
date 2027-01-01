@@ -23,9 +23,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          TOKEN_RESPONSE="$(curl --fail --silent --show-error \\
-            -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \\
-            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com")"
+          TOKEN_RESPONSE="$(curl --fail --silent --show-error -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com")"
           TOKEN="$(python -c 'import json,sys; print(json.load(sys.stdin)["value"])' <<< "$TOKEN_RESPONSE")"
           python - "$TOKEN" <<'PY'
           import base64

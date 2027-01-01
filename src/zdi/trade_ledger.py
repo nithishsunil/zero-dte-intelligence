@@ -302,7 +302,7 @@ def mark_guardian_trades_closed(s3: Any, bucket: str) -> list[str]:
     """Persist CLOSED only after the caller has independently verified all SPXW positions flat."""
     closed: list[str] = []
     for record in load_managed_trades(s3, bucket):
-        if record.get("status") not in {"FILLED", "PARTIALLY_FILLED"}:
+        if record.get("status") not in {"FILLED", "PARTIALLY_FILLED", "CANCELED", "REJECTED", "EXPIRED"}:
             continue
         if int(record.get("filled_quantity", 0)) <= 0:
             continue
@@ -311,7 +311,7 @@ def mark_guardian_trades_closed(s3: Any, bucket: str) -> list[str]:
         try:
             body = s3.get_object(Bucket=bucket, Key=key)["Body"].read()
             current = json.loads(body.decode("utf-8"))
-            if current.get("status") not in {"FILLED", "PARTIALLY_FILLED"}:
+            if current.get("status") not in {"FILLED", "PARTIALLY_FILLED", "CANCELED", "REJECTED", "EXPIRED"}:
                 raise TradeLedgerError("Trade lifecycle changed during verified-close persistence.")
             current["status"] = "CLOSED"
             current["closed_at"] = datetime.now(UTC).isoformat()

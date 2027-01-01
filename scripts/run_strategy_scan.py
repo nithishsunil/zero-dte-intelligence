@@ -255,7 +255,7 @@ def main() -> int:
             print(name + ": " + result["status"] + " (" + str(result.get("candidate_count", 0)) + ")")
         print("Alpaca Paper execution: " + str(execution_result.get("status")) + " · " + str(execution_result.get("reason", "")))
         print("Report: " + str(out))
-        return 0 if execution_result.get("status") != "BLOCKED" else 1
+        return 1 if str(execution_result.get("status", "")).startswith("BLOCKED") else 0
     except (PublicAPIError, ValueError, TypeError, KeyError) as exc:
         print("FAIL: " + str(exc))
         return 1

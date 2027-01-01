@@ -254,6 +254,7 @@ def reconcile_unresolved_orders(s3: Any, bucket: str, broker: Any) -> dict[str, 
     record remains unresolved.
     """
     unresolved: list[str] = []
+    ambiguous: list[str] = []
     reconciled: list[str] = []
     active = {
         "SUBMISSION_INTENT",
@@ -273,6 +274,7 @@ def reconcile_unresolved_orders(s3: Any, bucket: str, broker: Any) -> dict[str, 
             ) from exc
         if not order:
             unresolved.append(client_id)
+            ambiguous.append(client_id)
             continue
         if str(order.get("client_order_id", "")) != client_id:
             raise TradeLedgerError(
@@ -283,7 +285,7 @@ def reconcile_unresolved_orders(s3: Any, bucket: str, broker: Any) -> dict[str, 
             unresolved.append(client_id)
         else:
             reconciled.append(client_id)
-    return {"reconciled": reconciled, "unresolved": unresolved}
+    return {"reconciled": reconciled, "unresolved": unresolved, "ambiguous": ambiguous}
 
 
 

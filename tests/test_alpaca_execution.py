@@ -1,16 +1,15 @@
 from datetime import datetime
-
-import httpx
 from zoneinfo import ZoneInfo
 
+import httpx
 import pytest
 
 from zdi.alpaca_execution import (
     PAPER_API_URL,
     AlpacaExecutionError,
     AlpacaPaperClient,
-    calculate_daily_pnl,
     build_order_payload,
+    calculate_daily_pnl,
     execute_qualifying_candidates,
     load_alpaca_credentials,
     verify_paper_account,

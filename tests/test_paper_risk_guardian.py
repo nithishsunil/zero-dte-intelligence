@@ -86,6 +86,7 @@ def position(symbol, side, pnl, qty="1"):
 
 def test_loss_threshold_triggers_only_for_quantity_reconciled_ledger_positions():
     positions = [
+        position(PUT_LONG, "long", 0),
         position(PUT_SHORT, "short", -310),
         position("SPY261231P00600000", "long", -900),
     ]
@@ -160,3 +161,21 @@ def test_missing_or_unreadable_lockout_state_fails_closed():
             raise RuntimeError("S3 unavailable")
     with pytest.raises(RiskGuardianError, match="lockout"):
         entry_allowed(BrokenS3(), "zdinith")
+
+
+
+def test_incomplete_spread_leg_set_triggers_emergency_close_of_remaining_leg():
+    s3 = FakeS3()
+    client = FakeClient(positions=[position(PUT_SHORT, "short", -20)])
+    result = execute_emergency_response(client, s3, "zdinithish", [managed_trade()])
+    assert result["status"] == "EMERGENCY_CLOSED"
+    assert client.closed == [PUT_SHORT]
+
+
+def test_broker_quantity_mismatch_persists_lockout_without_closing_symbol():
+    s3 = FakeS3()
+    client = FakeClient(positions=[position(PUT_SHORT, "short", -400, qty="2")])
+    result = execute_emergency_response(client, s3, "zdinithish", [managed_trade()])
+    assert result["status"] == "LOCKED_PREFLIGHT_FAILED"
+    assert client.closed == []
+    assert entry_allowed(s3, "zdinithish") is False

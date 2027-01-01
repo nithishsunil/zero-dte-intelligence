@@ -6,7 +6,8 @@ concurrency:
 
 on:
   schedule:
-    - cron: "*/30 13-20 * * 1-5"
+    # Broad UTC window covers both EST and EDT; application market-hours checks filter outside session.
+    - cron: "*/30 13-21 * * 1-5"
   workflow_dispatch:
     inputs:
       sample_minutes:

@@ -156,6 +156,7 @@ def test_reconcile_attaches_existing_broker_order_without_resubmitting():
     assert result == {
         "reconciled": [payload()["client_order_id"]],
         "unresolved": [],
+        "ambiguous": [],
     }
     assert broker.lookups == [payload()["client_order_id"]]
     record = load_managed_trades(s3, "zdi-state")[0]
@@ -175,6 +176,7 @@ def test_reconcile_keeps_missing_broker_order_unresolved():
     assert result == {
         "reconciled": [],
         "unresolved": [payload()["client_order_id"]],
+        "ambiguous": [payload()["client_order_id"]],
     }
     assert load_managed_trades(s3, "zdi-state")[0]["status"] == "SUBMISSION_INTENT"
 
@@ -195,6 +197,7 @@ def test_reconcile_updates_partial_fill_and_keeps_order_unresolved():
     result = reconcile_unresolved_orders(s3, "zdi-state", Broker())
     assert result["reconciled"] == []
     assert result["unresolved"] == [payload()["client_order_id"]]
+    assert result["ambiguous"] == []
     assert load_managed_trades(s3, "zdi-state")[0]["status"] == "PARTIALLY_FILLED"
 
 

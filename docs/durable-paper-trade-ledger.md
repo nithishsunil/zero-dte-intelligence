@@ -72,9 +72,10 @@ Broker-confirmed pending or partially filled ZDI orders are placed under entry
 lockout, then cancelled by the guardian; any confirmed partial position is
 emergency-closed and verified flat. An intent missing from the broker lookup is
 classified as ambiguous and is never assumed safe or automatically resubmitted.
-After cancellation, every filled ledger leg must be visible with matching broker
-side/quantity before liquidation. Missing position visibility keeps the lockout
-active rather than marking the trade closed.
+After cancellation, every visible position must match the ledger's broker side
+and quantity. If some legs are missing but at least one managed leg remains, the
+guardian closes the visible residual legs; if no positions are visible despite a
+filled ledger, it keeps the lockout active rather than marking the trade closed.
 This is not atomic: a broker may partially fill or reject a close request.
 
 Verified close/flat state is now persisted with conditional ETag updates. The

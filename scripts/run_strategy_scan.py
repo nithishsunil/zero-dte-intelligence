@@ -32,6 +32,7 @@ from zdi.public_data import (
     load_public_credentials,
 )
 from zdi.risk_settings import load_strategy_risk_limits
+from zdi.entry_guard import require_entry_permission
 from zdi.strategy import (
     evaluate_long_options,
     evaluate_neutral_structures,
@@ -211,7 +212,19 @@ def main() -> int:
                 "orders": [],
             }
         else:
-            alpaca_key, alpaca_secret = load_alpaca_credentials()
+            # Mandatory S3 preflight. Missing, malformed, locked, or unavailable state blocks entries.
+            try:
+                import boto3
+                state_bucket = os.getenv("ZDI_STATE_BUCKET", "").strip()
+                require_entry_permission(boto3.client("s3"), state_bucket)
+            except Exception as exc:
+                execution_result = {
+                    "status": "BLOCKED_BY_ENTRY_GUARD",
+                    "reason": "Persistent S3 entry-lockout preflight failed: " + str(exc),
+                    "orders": [],
+                }
+            if execution_result.get("status") != "BLOCKED_BY_ENTRY_GUARD":
+                alpaca_key, alpaca_secret = load_alpaca_credentials()
             if not alpaca_key or not alpaca_secret:
                 execution_result = {"status": "BLOCKED", "reason": "AL_PAPER_KEY and AL_PAPER_SECRET are required; no order was submitted.", "orders": []}
             else:

@@ -390,7 +390,9 @@ def test_broker_update_uses_etag_compare_and_swap():
             "status": "filled",
             "filled_qty": "1",
         })
-    assert s3.objects["zdi/trades/" + payload()["client_order_id"] + ".json"] == b'{"concurrent":"writer"}'
+    raced = json.loads(s3.objects["zdi/trades/" + payload()["client_order_id"] + ".json"])
+    assert raced["concurrent_marker"] is True
+    assert raced["broker_order_id"] is None
 
 
 def test_verified_close_uses_etag_compare_and_swap():
@@ -401,7 +403,8 @@ def test_verified_close_uses_etag_compare_and_swap():
             result = super().get_object(Bucket=Bucket, Key=Key)
             if self.race and Key.startswith("zdi/trades/"):
                 self.race = False
-                self.objects[Key] = b'{"concurrent":"writer"}'
+                concurrent = json.loads(result["Body"].read().decode("utf-8"))
+                self.objects[Key] = json.dumps({**concurrent, "concurrent_marker": True}).encode("utf-8")
             return result
 
     s3 = RacingS3()

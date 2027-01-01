@@ -15,6 +15,7 @@ from zdi.alpaca_execution import (
     AlpacaPaperClient,
     execute_qualifying_candidates,
     load_alpaca_credentials,
+    paper_account_dedicated_to_zdi,
     verify_paper_account,
 )
 from zdi.analytics import (
@@ -210,6 +211,12 @@ def main() -> int:
             execution_result = {
                 "status": "AUTO_EXECUTION_PAUSED",
                 "reason": "Scan-only mode: Paper order submission stays disabled until the durable ledger, S3 lockout enforcement, and independent guardian are integrated and verified.",
+                "orders": [],
+            }
+        elif not paper_account_dedicated_to_zdi():
+            execution_result = {
+                "status": "BLOCKED_ACCOUNT_OWNERSHIP",
+                "reason": "Set ZDI_PAPER_ACCOUNT_DEDICATED=true only after confirming this Alpaca Paper account has no manual SPXW positions or orders.",
                 "orders": [],
             }
         else:

@@ -303,3 +303,28 @@ def test_unresolved_intent_blocks_new_paper_entry_without_resubmission():
             ledger_s3=ledger, ledger_bucket="zdi-state",
         )
     assert client.submitted == []
+
+def test_long_option_full_premium_is_not_limited_by_spread_risk_cap():
+    client = FakeAlpaca()
+    candidate = {
+        "option_symbol": "SPXW261231C07000000",
+        "ask": 12.35,
+        "max_loss": 1235,
+        "contracts": 1,
+        "ranking_score": 88,
+        "quote_age_seconds": 3.0,
+        "risk_cap_passed": True,
+    }
+    result = execute_qualifying_candidates(
+        {"long_call": {"status": "CANDIDATES", "candidates": [candidate]}},
+        client,
+        EXPIRY,
+        {"long_call": None, "credit_spread": 500},
+        spot_quote_age_seconds=2,
+        now_et=datetime(2026, 12, 31, 10, 0, tzinfo=ET),
+        ledger_s3=FakeLedgerS3(),
+        ledger_bucket="zdi-state",
+    )
+    assert result["status"] == "PAPER_ORDERS_SUBMITTED"
+    assert result["orders"][0]["max_loss_estimate"] == 1235
+    assert client.submitted[0]["limit_price"] == "12.35"

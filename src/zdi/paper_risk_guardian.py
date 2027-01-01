@@ -109,6 +109,14 @@ def evaluate_emergency_triggers(
     expected = _validated_legs(managed_trades)
     live = _reconcile_managed_positions(positions, expected)
     if managed_trades and live:
+        missing_symbols = sorted(set(expected) - set(live))
+        if missing_symbols:
+            triggers.append({
+                "reason": "INCOMPLETE_LEG_SET",
+                "scope": "ALL_MANAGED_ZDI",
+                "missing_symbols": missing_symbols,
+                "live_symbols": sorted(live),
+            })
         unrealized = sum(float(row["unrealized_pl"]) for row in live.values())
         max_loss = sum(float(trade["max_loss"]) for trade in managed_trades)
         threshold = max_loss * emergency_loss_fraction
@@ -179,8 +187,8 @@ def execute_emergency_response(
     kill_switch: bool = False,
 ) -> dict[str, Any]:
     """Cancel ZDI pending orders, then close only quantity-reconciled ZDI legs."""
+    lockout = load_entry_lockout(s3, bucket)
     try:
-        lockout = load_entry_lockout(s3, bucket)
         positions = client.get_positions()
         open_orders = client.get_orders(status="open")
         triggers = evaluate_emergency_triggers(
@@ -192,7 +200,11 @@ def execute_emergency_response(
             kill_switch=kill_switch,
         )
     except Exception as exc:
-        raise RiskGuardianError("Guardian preflight failed; no new entries are permitted.") from exc
+        lockout_state = persist_entry_lockout(
+            s3, bucket, [{"reason": "GUARDIAN_PREFLIGHT_FAILED", "detail": str(exc)[:300]}]
+        )
+        return {"status": "LOCKED_PREFLIGHT_FAILED", "error": str(exc),
+                "lockout": lockout_state, "cancelled_orders": [], "close_requests": []}
 
     if lockout.get("locked") and not triggers:
         return {"status": "LOCKED_OUT", "lockout": lockout, "cancelled_orders": [], "close_requests": []}

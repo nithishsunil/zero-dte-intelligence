@@ -1,0 +1,40 @@
+name: Initialize ZDI Paper State (manual, one-time)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  initialize:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      AL_PAPER_KEY: ${{ secrets.AL_PAPER_KEY }}
+      AL_PAPER_SECRET: ${{ secrets.AL_PAPER_SECRET }}
+      ZDI_STATE_BUCKET: zdinithish
+      ZDI_PAPER_ACCOUNT_DEDICATED: ${{ vars.ZDI_PAPER_ACCOUNT_DEDICATED || 'false' }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install project
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e .
+
+      - name: Configure AWS state access with GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::355238284200:role/ZDI-Paper-Runner
+          aws-region: us-west-2
+
+      - name: Initialize lockout only if account and ledger are empty
+        run: python scripts/bootstrap_paper_state.py

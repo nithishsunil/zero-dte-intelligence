@@ -99,7 +99,7 @@ def _load_state(s3, bucket, key):
         return data.get("samples", []) if isinstance(data.get("samples"), list) else []
     except Exception as exc:
         code = getattr(exc, "response", {}).get("Error", {}).get("Code")
-        if code in {"NoSuchKey", "404", "NotFound"} or isinstance(exc, KeyError):
+        if code in {"NoSuchKey", "404", "NotFound"}:
             return []
         raise CollectorError("Unable to read existing SPX sample state from S3.") from exc
 

@@ -5,7 +5,7 @@ import json
 import pytest
 
 from zdi.entry_guard import require_entry_permission
-from zdi.paper_risk_guardian import RiskGuardianError
+from zdi.entry_guard import EntryGuardError
 
 
 class Body:
@@ -31,7 +31,7 @@ def test_entry_allowed_only_when_lockout_object_explicitly_unlocked():
 
 
 def test_active_lockout_blocks_entries():
-    with pytest.raises(RiskGuardianError, match="lockout is active"):
+    with pytest.raises(EntryGuardError, match="lockout is active"):
         require_entry_permission(FakeS3(json.dumps({"locked": True}).encode()), "zdi-state")
 
 

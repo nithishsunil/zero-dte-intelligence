@@ -140,6 +140,26 @@ def test_unrelated_positions_and_orders_are_never_touched():
     assert client.closed == []
 
 
+def test_cancel_fill_race_keeps_lockout_and_defers_liquidation():
+    s3 = FakeS3()
+
+    class CancelFillRaceClient(FakeClient):
+        def cancel_order(self, order_id):
+            raise RuntimeError("order filled while cancellation was in flight")
+
+    client = CancelFillRaceClient(
+        positions=[
+            position(PUT_LONG, "long", -180),
+            position(PUT_SHORT, "short", -130),
+        ],
+        orders=[{"id": "open-zdi", "client_order_id": "zdi-20261231-pending"}],
+    )
+    result = execute_emergency_response(client, s3, "zdinithish", [managed_trade()])
+    assert result["status"] == "LOCKED_CANCEL_FAILED"
+    assert client.closed == []
+    assert entry_allowed(s3, "zdinithish") is False
+
+
 def test_close_failure_leaves_persistent_lockout():
     s3 = FakeS3()
 

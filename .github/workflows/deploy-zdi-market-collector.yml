@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/feature/aws-incremental-spx-collector'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -29,7 +29,7 @@ jobs:
       - name: Package read-only collector
         run: |
           python -m py_compile lambda_market_collector.py
-          zip -j zdi-market-collector.zip lambda_market_collector.py
+          zip -j zdi-market-collector.zip lambda_function.py lambda_market_collector.py
 
       - name: Upload package to private S3 deployment prefix
         id: package
@@ -38,21 +38,15 @@ jobs:
           aws s3 cp zdi-market-collector.zip "s3://zdinithish/\${S3_KEY}" --sse AES256
           echo "s3_key=\${S3_KEY}" >> "\${GITHUB_OUTPUT}"
 
-      - name: Update Lambda code and handler
+      - name: Update existing Lambda code
         run: |
-          aws lambda update-function-code \\
-            --function-name zdi-market-monitor \\
-            --s3-bucket zdinithish \\
-            --s3-key "\${{ steps.package.outputs.s3_key }}" \\
+          aws lambda update-function-code \
+            --function-name zdi-market-monitor \
+            --s3-bucket zdinithish \
+            --s3-key "${{ steps.package.outputs.s3_key }}" \
             --region us-west-2
           aws lambda wait function-updated-v2 --function-name zdi-market-monitor --region us-west-2
-          aws lambda update-function-configuration \\
-            --function-name zdi-market-monitor \\
-            --handler lambda_market_collector.lambda_handler \\
-            --environment 'Variables={ZDI_STATE_BUCKET=zdinithish,ZDI_PUBLIC_SECRET_PARAMETER=/zdi/public/secret-key,ZDI_PUBLIC_ACCOUNT_PARAMETER=/zdi/public/account-number,ZDI_TRADING_ENABLED=false}' \\
-            --region us-west-2
-          aws lambda wait function-updated-v2 --function-name zdi-market-monitor --region us-west-2
-          aws lambda get-function-configuration --function-name zdi-market-monitor --region us-west-2 \\
+          aws lambda get-function-configuration --function-name zdi-market-monitor --region us-west-2 \
             --query '{FunctionName:FunctionName,Handler:Handler,Runtime:Runtime,Timeout:Timeout,MemorySize:MemorySize,LastUpdateStatus:LastUpdateStatus}' --output json
 
       - name: Deployment summary

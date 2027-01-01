@@ -247,6 +247,12 @@ def execute_emergency_response(
         refreshed_positions = client.get_positions()
         expected = _validated_legs(managed_trades)
         reconciled = _reconcile_managed_positions(refreshed_positions, expected)
+        missing_symbols = sorted(set(expected) - set(reconciled))
+        if missing_symbols:
+            raise RiskGuardianError(
+                "Broker positions do not yet reflect every filled ZDI ledger leg: "
+                + ", ".join(missing_symbols)
+            )
     except Exception as exc:  # noqa: BLE001 — fail-closed boundary for SDK and transport errors
         return {"status": "LOCKED_CANCEL_UNVERIFIED", "error": str(exc), "lockout": lockout_state,
                 "cancelled_orders": cancelled, "close_requests": []}

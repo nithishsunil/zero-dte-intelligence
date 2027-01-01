@@ -4,8 +4,9 @@ from __future__ import annotations
 import json
 import uuid
 from contextlib import contextmanager
+from collections.abc import Iterator
 from datetime import UTC, datetime
-from typing import Any, Iterator
+from typing import Any
 
 LOCK_KEY = "zdi/locks/paper-execution.json"
 

@@ -29,6 +29,7 @@ state before reporting submission success.
 - `lambda_paper_guardian.py` is a separate Paper-only Lambda entrypoint. It first
   reconciles unresolved broker orders by deterministic client ID, persists lockout
   on unresolved or invalid ledger state, then evaluates the emergency guardian.
+- Optional `ZDI_DAILY_LOSS_LIMIT` uses Alpaca's account-wide daily P&L (`equity - last_equity`); it is disabled unless a positive limit is explicitly configured. The limit is account-wide, while emergency liquidation remains restricted to ZDI-managed SPXW positions.
 - This handler is code only: it is not deployed or scheduled. Its future least-privilege
   role must permit S3 GetObject/PutObject on the ZDI state prefix and DeleteObject
   only on the execution-lock key. The scan runner's AWS identity needs the same

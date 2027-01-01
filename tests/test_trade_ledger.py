@@ -351,6 +351,23 @@ def test_stale_ack_cannot_regress_partial_fill_or_reduce_filled_quantity():
     assert current["filled_quantity"] == 1
 
 
+def test_pending_cancel_does_not_erase_a_previously_observed_partial_fill():
+    s3 = FakeS3()
+    record_order_intent(s3, "zdi-state", strategy="test", payload={**payload(), "qty": "2"}, max_loss=450)
+    partial = {
+        "client_order_id": payload()["client_order_id"],
+        "id": "alpaca-stable",
+        "status": "partially_filled",
+        "filled_qty": "1",
+    }
+    record_broker_order(s3, "zdi-state", partial)
+    pending_cancel = {**partial, "status": "pending_cancel"}
+    updated = record_broker_order(s3, "zdi-state", pending_cancel)
+    assert updated["status"] == "PARTIALLY_FILLED"
+    assert updated["broker_status"] == "pending_cancel"
+    assert updated["filled_quantity"] == 1
+
+
 def test_broker_order_id_is_immutable_after_first_acknowledgement():
     s3 = FakeS3()
     record_order_intent(s3, "zdi-state", strategy="test", payload=payload(), max_loss=450)

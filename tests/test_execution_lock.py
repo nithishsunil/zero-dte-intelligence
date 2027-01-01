@@ -72,7 +72,7 @@ def test_paper_mutex_does_not_release_replaced_owner_lock():
             return {"Body": Body(value), "ETag": self._etag(value)}
 
     s3 = ReplacedLockS3()
-    with pytest.raises(ExecutionLockError, match="ownership changed"):
+    with pytest.raises(ExecutionLockError, match="safely released"):
         with paper_execution_lock(s3, "zdi-state"):
             pass
     assert LOCK_KEY in s3.objects

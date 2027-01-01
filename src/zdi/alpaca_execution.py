@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import configparser
 import hashlib
+import math
 import os
 import re
 from datetime import date, datetime, time
@@ -303,6 +304,18 @@ def _validate_account(account: dict[str, Any], required_level: int) -> None:
         raise AlpacaExecutionError(
             f"Alpaca Paper options level {level} is below required level {required_level}."
         )
+
+
+def calculate_daily_pnl(account: dict[str, Any]) -> float:
+    """Calculate account-wide daily P&L from Alpaca equity and prior-close equity."""
+    try:
+        equity = float(account["equity"])
+        last_equity = float(account["last_equity"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise AlpacaExecutionError("Alpaca account equity and last_equity are required for daily P&L.") from exc
+    if not math.isfinite(equity) or not math.isfinite(last_equity):
+        raise AlpacaExecutionError("Alpaca account equity values are not finite.")
+    return round(equity - last_equity, 2)
 
 
 def verify_paper_account(client: AlpacaPaperClient) -> dict[str, Any]:

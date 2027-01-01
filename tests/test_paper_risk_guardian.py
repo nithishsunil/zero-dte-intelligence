@@ -172,6 +172,15 @@ def test_incomplete_spread_leg_set_triggers_emergency_close_of_remaining_leg():
     assert client.closed == [PUT_SHORT]
 
 
+def test_missing_all_filled_positions_fails_closed_instead_of_marking_trade_flat():
+    s3 = FakeS3()
+    client = FakeClient(positions=[])
+    result = execute_emergency_response(client, s3, "zdinith", [managed_trade()], kill_switch=True)
+    assert result["status"] == "LOCKED_CANCEL_UNVERIFIED"
+    assert client.closed == []
+    assert entry_allowed(s3, "zdinith") is False
+
+
 def test_broker_quantity_mismatch_persists_lockout_without_closing_symbol():
     s3 = FakeS3()
     client = FakeClient(positions=[position(PUT_SHORT, "short", -400, qty="2")])

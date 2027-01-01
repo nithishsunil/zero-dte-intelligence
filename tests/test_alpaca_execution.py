@@ -39,6 +39,12 @@ class FakeLedgerS3:
             raise RuntimeError("PreconditionFailed")
         self.objects[Key] = Body
 
+    def list_objects_v2(self, *, Bucket, Prefix, **kwargs):
+        return {
+            "Contents": [{"Key": key} for key in self.objects if key.startswith(Prefix)],
+            "IsTruncated": False,
+        }
+
 
 class FakeAlpaca:
     def __init__(self, *, level=3, positions=None, open_orders=None, day_orders=None, existing=None):
@@ -237,6 +243,7 @@ def test_blocks_when_spx_position_or_daily_order_limit_exists():
         results, position_client, EXPIRY, {"credit_spread": 500},
         spot_quote_age_seconds=1,
         now_et=datetime(2026, 12, 31, 10, 0, tzinfo=ET),
+        ledger_s3=FakeLedgerS3(), ledger_bucket="zdi-state",
     )
     assert result["status"] == "POSITION_EXISTS"
     assert position_client.submitted == []
@@ -246,6 +253,7 @@ def test_blocks_when_spx_position_or_daily_order_limit_exists():
         results, daily_client, EXPIRY, {"credit_spread": 500},
         spot_quote_age_seconds=1,
         now_et=datetime(2026, 12, 31, 10, 0, tzinfo=ET),
+        ledger_s3=FakeLedgerS3(), ledger_bucket="zdi-state",
     )
     assert result["status"] == "DAILY_LIMIT_REACHED"
     assert daily_client.submitted == []
@@ -258,6 +266,7 @@ def test_account_level_three_required_for_spreads():
         results, client, EXPIRY, {"credit_spread": 500},
         spot_quote_age_seconds=1,
         now_et=datetime(2026, 12, 31, 10, 0, tzinfo=ET),
+        ledger_s3=FakeLedgerS3(), ledger_bucket="zdi-state",
     )
     assert result["status"] == "NO_ORDER_SUBMITTED"
     assert client.submitted == []

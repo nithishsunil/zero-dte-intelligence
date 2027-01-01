@@ -20,8 +20,8 @@ import httpx
 from zdi.trade_ledger import (
     TradeLedgerError,
     record_broker_order,
-    record_order_intent,
     reconcile_unresolved_orders,
+    record_order_intent,
 )
 
 PAPER_API_URL = "https://paper-api.alpaca.markets"

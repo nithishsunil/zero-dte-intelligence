@@ -167,8 +167,14 @@ def record_broker_order(s3: Any, bucket: str, response: dict[str, Any]) -> dict[
             "EXPIRED": 3,
             "CLOSED": 4,
         }
-        if lifecycle_rank.get(lifecycle, 1) < lifecycle_rank.get(str(record.get("status")), 0):
-            raise ValueError("Broker lifecycle update cannot regress to an earlier state.")
+        prior_status = str(record.get("status"))
+        if lifecycle_rank.get(lifecycle, 1) < lifecycle_rank.get(prior_status, 0):
+            if broker_status in {"pending_cancel", "pending_replace"}:
+                # These are in-flight broker transitions, not evidence that a
+                # previously observed partial fill has disappeared.
+                lifecycle = prior_status
+            else:
+                raise ValueError("Broker lifecycle update cannot regress to an earlier state.")
         for leg in record["legs"]:
             leg["filled_qty"] = filled_quantity * int(leg["ratio_qty"])
         record.update({

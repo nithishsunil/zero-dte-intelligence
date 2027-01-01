@@ -1,0 +1,178 @@
+"""Durable, intent-first S3 ledger for ZDI Alpaca Paper orders.
+
+Each deterministic ZDI client_order_id maps to one object. The intent is persisted
+before broker submission, so an interrupted submission can be reconciled by ID.
+"""
+from __future__ import annotations
+
+import json
+import math
+import re
+from datetime import UTC, datetime
+from typing import Any
+
+from zdi.alpaca_execution import SPXW_SYMBOL
+
+LEDGER_PREFIX = "zdi/trades/"
+CLIENT_ID = re.compile(r"^zdi-[A-Za-z0-9-]{8,80}$")
+
+
+class TradeLedgerError(RuntimeError):
+    """Raised when durable order ownership cannot be safely recorded or read."""
+
+
+def _key(client_order_id: str) -> str:
+    if not CLIENT_ID.fullmatch(client_order_id):
+        raise TradeLedgerError("Invalid ZDI client order ID for durable ledger.")
+    return f"{LEDGER_PREFIX}{client_order_id}.json"
+
+
+def _legs_from_payload(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    quantity = int(payload.get("qty", 0))
+    if quantity <= 0:
+        raise TradeLedgerError("Order quantity must be positive before ledger persistence.")
+    raw = payload.get("legs")
+    if raw is None:
+        raw = [{
+            "symbol": payload.get("symbol"),
+            "side": payload.get("side"),
+            "ratio_qty": 1,
+        }]
+    if not isinstance(raw, list) or not raw:
+        raise TradeLedgerError("Order payload has no auditable option legs.")
+    legs: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for leg in raw:
+        symbol = str(leg.get("symbol", ""))
+        side = str(leg.get("side", "")).lower()
+        ratio = int(leg.get("ratio_qty", 1))
+        if not SPXW_SYMBOL.fullmatch(symbol) or side not in {"buy", "sell"} or ratio <= 0:
+            raise TradeLedgerError("Every ledger leg must be a valid SPXW symbol, side and ratio.")
+        if symbol in seen:
+            raise TradeLedgerError("Duplicate symbols in one order are ambiguous for ownership tracking.")
+        seen.add(symbol)
+        legs.append({
+            "symbol": symbol,
+            "side": "long" if side == "buy" else "short",
+            "qty": quantity * ratio,
+            "filled_qty": 0,
+        })
+    return legs
+
+
+def record_order_intent(
+    s3: Any,
+    bucket: str,
+    *,
+    strategy: str,
+    payload: dict[str, Any],
+    max_loss: float,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Persist exact intended legs before submitting the matching broker order."""
+    if not bucket or not bucket.strip():
+        raise TradeLedgerError("ZDI_STATE_BUCKET is required for the durable trade ledger.")
+    client_id = str(payload.get("client_order_id", ""))
+    key = _key(client_id)
+    if not strategy.strip() or not math.isfinite(max_loss) or max_loss <= 0:
+        raise TradeLedgerError("Strategy and positive finite maximum loss are required.")
+    record = {
+        "schema_version": 1,
+        "client_order_id": client_id,
+        "strategy": strategy,
+        "status": "SUBMISSION_INTENT",
+        "max_loss": round(float(max_loss), 2),
+        "quantity": int(payload["qty"]),
+        "legs": _legs_from_payload(payload),
+        "created_at": (now or datetime.now(UTC)).astimezone(UTC).isoformat(),
+        "broker_order_id": None,
+        "broker_status": None,
+        "filled_quantity": 0,
+        "filled_average_price": None,
+    }
+    try:
+        existing = s3.get_object(Bucket=bucket.strip(), Key=key)
+    except Exception:
+        existing = None
+    if existing is not None:
+        raise TradeLedgerError("A ledger record already exists for this client order ID; reconcile before retrying.")
+    try:
+        s3.put_object(
+            Bucket=bucket.strip(),
+            Key=key,
+            Body=json.dumps(record, separators=(",", ":")).encode("utf-8"),
+            ContentType="application/json",
+            ServerSideEncryption="AES256",
+            IfNoneMatch="*",
+        )
+    except Exception as exc:
+        raise TradeLedgerError("Could not durably persist order intent; broker submission is blocked.") from exc
+    return record
+
+
+def record_broker_order(s3: Any, bucket: str, response: dict[str, Any]) -> dict[str, Any]:
+    """Attach Alpaca's response to a previously persisted intent record."""
+    client_id = str(response.get("client_order_id", ""))
+    key = _key(client_id)
+    try:
+        body = s3.get_object(Bucket=bucket, Key=key)["Body"].read()
+        record = json.loads(body.decode("utf-8"))
+    except Exception as exc:
+        raise TradeLedgerError("Cannot update broker state without the matching durable intent.") from exc
+    if not isinstance(record, dict) or record.get("client_order_id") != client_id:
+        raise TradeLedgerError("Durable intent record is malformed or mismatched.")
+    record.update({
+        "status": "BROKER_ACKNOWLEDGED",
+        "broker_order_id": response.get("id"),
+        "broker_status": response.get("status"),
+        "filled_quantity": int(float(response.get("filled_qty") or 0)),
+        "filled_average_price": response.get("filled_avg_price"),
+        "updated_at": datetime.now(UTC).isoformat(),
+    })
+    try:
+        s3.put_object(
+            Bucket=bucket,
+            Key=key,
+            Body=json.dumps(record, separators=(",", ":")).encode("utf-8"),
+            ContentType="application/json",
+            ServerSideEncryption="AES256",
+        )
+    except Exception as exc:
+        raise TradeLedgerError("Broker response could not be attached to the durable intent.") from exc
+    return record
+
+
+def load_managed_trades(s3: Any, bucket: str) -> list[dict[str, Any]]:
+    """Load every ledger object; any pagination/read/schema failure fails closed."""
+    if not bucket or not bucket.strip():
+        raise TradeLedgerError("ZDI_STATE_BUCKET is required to read the durable trade ledger.")
+    records: list[dict[str, Any]] = []
+    token: str | None = None
+    try:
+        while True:
+            args: dict[str, Any] = {"Bucket": bucket.strip(), "Prefix": LEDGER_PREFIX}
+            if token:
+                args["ContinuationToken"] = token
+            page = s3.list_objects_v2(**args)
+            for item in page.get("Contents", []):
+                key = str(item.get("Key", ""))
+                if not key.endswith(".json"):
+                    continue
+                row = json.loads(s3.get_object(Bucket=bucket.strip(), Key=key)["Body"].read().decode("utf-8"))
+                if not isinstance(row, dict) or row.get("schema_version") != 1:
+                    raise TradeLedgerError("Durable trade ledger contains an unsupported or malformed record.")
+                if _key(str(row.get("client_order_id", ""))) != key:
+                    raise TradeLedgerError("Durable trade ledger key and client order ID do not match.")
+                if not isinstance(row.get("legs"), list) or not row["legs"]:
+                    raise TradeLedgerError("Durable trade ledger record has no exact option legs.")
+                records.append(row)
+            if not page.get("IsTruncated"):
+                break
+            token = page.get("NextContinuationToken")
+            if not token:
+                raise TradeLedgerError("S3 ledger pagination is incomplete.")
+    except TradeLedgerError:
+        raise
+    except Exception as exc:
+        raise TradeLedgerError("Unable to read the complete durable trade ledger.") from exc
+    return records

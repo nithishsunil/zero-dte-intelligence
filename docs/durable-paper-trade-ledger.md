@@ -34,6 +34,10 @@ state before reporting submission success.
   guardian concurrency controls, alerting, least-privilege IAM, and Paper integration
   tests are complete.
 
+## Verified close lifecycle
+
+After the guardian has independently confirmed that no SPXW positions remain, the Lambda marks filled/partially filled ledger records `CLOSED`. Closed records are excluded from subsequent guardian ownership projections, and stale broker responses cannot reopen them. If the broker-flat verification succeeds but the S3 lifecycle update fails, the Lambda persists/retains an entry lockout and reports a ledger-persistence failure.
+
 ## Important limitation
 
 This is an intent ledger, not proof of a fill. Alpaca's broker order and position

@@ -18,7 +18,7 @@ def test_guardian_lambda_requires_dedicated_paper_account(monkeypatch):
     monkeypatch.setattr(lambda_paper_guardian, "load_alpaca_credentials", lambda: ("paper-key", "paper-secret"))
     result = lambda_paper_guardian.lambda_handler({}, None)
     assert result["status"] == "LOCKED_CONFIGURATION_ERROR"
-    assert "dedicated" in result["reason"]
+    assert "ZDI_PAPER_ACCOUNT_DEDICATED=true" in result["reason"]
 
 
 def test_guardian_lambda_fails_closed_without_paper_credentials(monkeypatch):

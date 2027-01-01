@@ -162,6 +162,30 @@ def test_unrelated_positions_and_orders_are_never_touched():
     assert client.closed == []
 
 
+def test_protective_longs_wait_until_short_buybacks_are_confirmed_flat():
+    s3 = FakeS3()
+
+    class SlowShortCloseClient(FakeClient):
+        def close_position(self, symbol):
+            self.closed.append(symbol)
+            if symbol == PUT_SHORT:
+                return {"id": "close-short", "status": "accepted"}
+            self.positions = [row for row in self.positions if row["symbol"] != symbol]
+            return {"id": f"close-{symbol}", "status": "accepted"}
+
+    client = SlowShortCloseClient(
+        positions=[
+            position(PUT_LONG, "long", -180),
+            position(PUT_SHORT, "short", -130),
+        ]
+    )
+    result = execute_emergency_response(client, s3, "zdinithish", [managed_trade()])
+    assert result["status"] == "LOCKED_CLOSE_PENDING"
+    assert result["remaining_symbols"] == [PUT_SHORT]
+    assert client.closed == [PUT_SHORT]
+    assert entry_allowed(s3, "zdinithish") is False
+
+
 def test_cancel_fill_race_keeps_lockout_and_defers_liquidation():
     s3 = FakeS3()
 

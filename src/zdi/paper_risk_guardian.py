@@ -217,10 +217,6 @@ def execute_emergency_response(
             if _contains_spxw_order(order)
             and not str(order.get("client_order_id", "")).startswith(ZDI_ORDER_PREFIX)
         ]
-        if untracked_spxw_orders:
-            raise RiskGuardianError(
-                "Untracked SPXW open orders exist outside the ZDI ledger; refusing emergency liquidation."
-            )
         triggers = evaluate_emergency_triggers(
             positions,
             managed_trades,
@@ -229,6 +225,12 @@ def execute_emergency_response(
             emergency_loss_fraction=emergency_loss_fraction,
             kill_switch=kill_switch,
         )
+        if untracked_spxw_orders:
+            triggers.append({
+                "reason": "UNTRACKED_SPXW_OPEN_ORDERS",
+                "scope": "ACCOUNT",
+                "order_ids": sorted(str(order.get("id", "unknown")) for order in untracked_spxw_orders),
+            })
     except Exception as exc:  # noqa: BLE001 — fail-closed guardian preflight boundary
         lockout_state = persist_entry_lockout(
             s3, bucket, [{"reason": "GUARDIAN_PREFLIGHT_FAILED", "detail": str(exc)[:300]}]

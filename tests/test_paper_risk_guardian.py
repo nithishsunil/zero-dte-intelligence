@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from typing import ClassVar
 
 import pytest
 
@@ -38,7 +39,7 @@ class FakeS3:
 
 
 class FakeS3Error(Exception):
-    response = {"Error": {"Code": "NoSuchKey"}}
+    response: ClassVar[dict[str, dict[str, str]]] = {"Error": {"Code": "NoSuchKey"}}
 
 
 class FakeClient:

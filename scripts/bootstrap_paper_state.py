@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 import boto3
+from zdi.execution_lock import paper_execution_lock
 from zdi.alpaca_execution import (
     AlpacaPaperClient,
     load_alpaca_credentials,
@@ -76,7 +77,9 @@ def main() -> None:
         raise SystemExit("AL_PAPER_KEY and AL_PAPER_SECRET are required.")
     client = AlpacaPaperClient(key, secret)
     try:
-        result = initialize_paper_state(client, boto3.client("s3"), bucket)
+        s3 = boto3.client("s3")
+        with paper_execution_lock(s3, bucket):
+            result = initialize_paper_state(client, s3, bucket)
         print(json.dumps(result, sort_keys=True))
     finally:
         client.close()

@@ -101,6 +101,11 @@ Its permissions should be limited to:
 Do not grant this role Lambda deployment, SSM, or live-trading permissions. The
 workflow uses GitHub Secrets `AL_PAPER_KEY` and `AL_PAPER_SECRET`; the code
 pins Alpaca traffic to the Paper API host.
+Keep repository variables `ZDI_AUTO_EXECUTION_ENABLED` and
+`ZDI_PAPER_ACCOUNT_DEDICATED` unset/false until every readiness gate passes. The
+scan workflow passes them into the runner and assumes this role only when auto
+execution is explicitly true. The Lambda's own `ZDI_PAPER_ACCOUNT_DEDICATED`
+environment variable must be set separately.
 
 ## 4. Create the Lambda once
 

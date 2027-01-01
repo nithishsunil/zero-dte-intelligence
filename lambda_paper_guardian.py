@@ -13,7 +13,7 @@ from zdi.paper_risk_guardian import (
     load_guardian_managed_trades,
     persist_entry_lockout,
 )
-from zdi.trade_ledger import reconcile_unresolved_orders
+from zdi.trade_ledger import mark_guardian_trades_closed, reconcile_unresolved_orders
 
 
 def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
@@ -52,10 +52,23 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         except ValueError:
             fraction = float("nan")
         kill_switch = os.getenv("ZDI_PAPER_KILL_SWITCH", "").strip().lower() == "true"
-        return execute_emergency_response(
+        result = execute_emergency_response(
             client, s3, bucket, trades,
             emergency_loss_fraction=fraction,
             kill_switch=kill_switch,
         )
+        if result.get("status") == "EMERGENCY_CLOSED":
+            try:
+                result["closed_ledger_records"] = mark_guardian_trades_closed(s3, bucket)
+            except Exception as exc:
+                # Broker-flat was verified, but stale ledger ownership must not be
+                # reused until the durable closure transition succeeds.
+                state = persist_entry_lockout(
+                    s3, bucket, [{"reason": "CLOSED_LEDGER_PERSIST_FAILED", "detail": str(exc)[:300]}]
+                )
+                result["status"] = "LOCKED_CLOSED_LEDGER_PERSIST_FAILED"
+                result["lockout"] = state
+                result["ledger_error"] = str(exc)
+        return result
     finally:
         client.close()

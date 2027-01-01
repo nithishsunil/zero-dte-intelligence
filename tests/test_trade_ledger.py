@@ -297,3 +297,17 @@ def test_verified_guardian_close_marks_filled_trade_closed_and_excludes_it():
             "status": "partially_filled",
             "filled_qty": "0",
         })
+
+
+
+def test_verified_close_marks_partially_filled_canceled_order_closed():
+    s3 = FakeS3()
+    record_order_intent(s3, "zdi-state", strategy="test", payload=payload(), max_loss=450)
+    record_broker_order(s3, "zdi-state", {
+        "client_order_id": payload()["client_order_id"],
+        "id": "alpaca-canceled-partial",
+        "status": "canceled",
+        "filled_qty": "1",
+    })
+    assert mark_guardian_trades_closed(s3, "zdi-state") == [payload()["client_order_id"]]
+    assert load_managed_trades(s3, "zdi-state")[0]["status"] == "CLOSED"

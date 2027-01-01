@@ -1,0 +1,69 @@
+name: Deploy ZDI incremental SPX collector (AWS OIDC)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: zdi-lambda-deployment
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/feature/aws-incremental-spx-collector'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Configure temporary AWS credentials with GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::355238284200:role/ZDI-Lambda-Deployment
+          aws-region: us-west-2
+          audience: sts.amazonaws.com
+
+      - name: Package read-only collector
+        run: |
+          python -m py_compile lambda_market_collector.py
+          zip -j zdi-market-collector.zip lambda_market_collector.py
+
+      - name: Upload package to private S3 deployment prefix
+        id: package
+        run: |
+          S3_KEY="zdi/deployments/market-collector/\${GITHUB_SHA}-\${GITHUB_RUN_ID}.zip"
+          aws s3 cp zdi-market-collector.zip "s3://zdinithish/\${S3_KEY}" --sse AES256
+          echo "s3_key=\${S3_KEY}" >> "\${GITHUB_OUTPUT}"
+
+      - name: Update Lambda code and handler
+        run: |
+          aws lambda update-function-code \\
+            --function-name zdi-market-monitor \\
+            --s3-bucket zdinithish \\
+            --s3-key "\${{ steps.package.outputs.s3_key }}" \\
+            --region us-west-2
+          aws lambda wait function-updated-v2 --function-name zdi-market-monitor --region us-west-2
+          aws lambda update-function-configuration \\
+            --function-name zdi-market-monitor \\
+            --handler lambda_market_collector.lambda_handler \\
+            --environment 'Variables={ZDI_STATE_BUCKET=zdinithish,ZDI_PUBLIC_SECRET_PARAMETER=/zdi/public/secret-key,ZDI_PUBLIC_ACCOUNT_PARAMETER=/zdi/public/account-number,ZDI_TRADING_ENABLED=false}' \\
+            --region us-west-2
+          aws lambda wait function-updated-v2 --function-name zdi-market-monitor --region us-west-2
+          aws lambda get-function-configuration --function-name zdi-market-monitor --region us-west-2 \\
+            --query '{FunctionName:FunctionName,Handler:Handler,Runtime:Runtime,Timeout:Timeout,MemorySize:MemorySize,LastUpdateStatus:LastUpdateStatus}' --output json
+
+      - name: Deployment summary
+        run: |
+          {
+            echo "### ZDI incremental SPX collector deployed"
+            echo ""
+            echo "- Function: zdi-market-monitor"
+            echo "- Handler: lambda_market_collector.lambda_handler"
+            echo "- Data source: Public.com read-only SPX index quote"
+            echo "- State: private S3 rolling sample window"
+            echo "- Trading: disabled"
+            echo "- EventBridge: not configured"
+          } >> "$GITHUB_STEP_SUMMARY"

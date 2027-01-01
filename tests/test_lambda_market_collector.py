@@ -4,13 +4,18 @@ import sys
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from types import SimpleNamespace
+from typing import ClassVar
 from unittest.mock import MagicMock
 
 import pytest
 
 import lambda_market_collector as collector
 from lambda_market_collector import (
-    CollectorError, _get_spot_quote, _market_status, _parse_time, _public_credentials,
+    CollectorError,
+    _get_spot_quote,
+    _market_status,
+    _parse_time,
+    _public_credentials,
 )
 
 
@@ -74,7 +79,7 @@ def test_quote_rejects_stale_timestamp(monkeypatch):
 
 
 class MissingS3Object(Exception):
-    response = {"Error": {"Code": "NoSuchKey"}}
+    response: ClassVar[dict] = {"Error": {"Code": "NoSuchKey"}}
 
 
 def _mock_aws(monkeypatch, s3):

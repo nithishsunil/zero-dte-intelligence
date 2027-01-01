@@ -95,6 +95,15 @@ def test_broker_response_updates_existing_intent():
     assert [leg["filled_qty"] for leg in updated["legs"]] == [1, 1]
 
 
+def test_fractional_broker_option_fill_is_rejected():
+    s3 = FakeS3()
+    record_order_intent(s3, "zdi-state", strategy="test", payload=payload(), max_loss=450)
+    with pytest.raises(TradeLedgerError, match="whole number"):
+        record_broker_order(s3, "zdi-state", {
+            "client_order_id": payload()["client_order_id"], "id": "alpaca-123",
+            "status": "partially_filled", "filled_qty": "0.5",
+        })
+
 def test_ledger_read_failure_fails_closed():
     class BrokenS3(FakeS3):
         def list_objects_v2(self, *, Bucket, Prefix, **kwargs):

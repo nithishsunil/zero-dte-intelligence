@@ -35,14 +35,35 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         with paper_execution_lock(s3, bucket):
             try:
                 reconciliation = reconcile_unresolved_orders(s3, bucket, client)
+                if reconciliation["ambiguous"]:
+                    state = persist_entry_lockout(
+                        s3, bucket,
+                        [{"reason": "BROKER_ORDER_STATE_AMBIGUOUS", "client_order_ids": reconciliation["ambiguous"]}],
+                    )
+                    return {"status": "LOCKED_UNRESOLVED_ORDERS", "lockout": state,
+                            "unresolved": reconciliation["ambiguous"]}
+                trades = load_guardian_managed_trades(s3, bucket)
                 if reconciliation["unresolved"]:
                     state = persist_entry_lockout(
                         s3, bucket,
-                        [{"reason": "UNRESOLVED_BROKER_ORDERS", "client_order_ids": reconciliation["unresolved"]}],
+                        [{"reason": "PENDING_ZDI_ORDER_REQUIRES_CANCELLATION", "client_order_ids": reconciliation["unresolved"]}],
                     )
-                    return {"status": "LOCKED_UNRESOLVED_ORDERS", "lockout": state,
-                            "unresolved": reconciliation["unresolved"]}
-                trades = load_guardian_managed_trades(s3, bucket)
+                    cleanup = execute_emergency_response(client, s3, bucket, trades, kill_switch=True)
+                    if cleanup.get("status") == "EMERGENCY_CLOSED":
+                        try:
+                            closed = mark_guardian_trades_closed(s3, bucket)
+                        except Exception as exc:  # noqa: BLE001 — retain lockout if closure persistence fails
+                            state = persist_entry_lockout(
+                                s3, bucket, [{"reason": "CLOSED_LEDGER_PERSIST_FAILED", "detail": str(exc)[:300]}]
+                            )
+                            return {"status": "LOCKED_CLOSED_LEDGER_PERSIST_FAILED", "lockout": state,
+                                    "ledger_error": str(exc), "reconciliation": reconciliation,
+                                    "emergency": cleanup}
+                        return {"status": "LOCKED_PENDING_ORDER_CANCELLED", "lockout": state,
+                                "reconciliation": reconciliation, "emergency": cleanup,
+                                "closed_ledger_records": closed}
+                    return {"status": cleanup.get("status", "LOCKED_PENDING_ORDER_CLEANUP_FAILED"),
+                            "lockout": state, "reconciliation": reconciliation, "emergency": cleanup}
             except Exception as exc:  # noqa: BLE001 — fail closed on any reconciliation/ledger uncertainty
                 try:
                     state = persist_entry_lockout(

@@ -280,11 +280,44 @@ def execute_emergency_response(
         return {"status": "LOCKED_CANCEL_PENDING", "remaining_order_ids": remaining_order_ids,
                 "lockout": lockout_state, "cancelled_orders": cancelled, "close_requests": []}
 
-    # Buy back short options first to avoid temporarily increasing uncovered short exposure.
-    live_positions = list(reconciled.values())
-    live_positions.sort(key=lambda row: 0 if str(row.get("side", "")).lower() == "short" else 1)
+    # Submit short-leg buybacks first, then verify they are gone before touching
+    # protective longs. Merely issuing the short close request is not sufficient.
     close_requests: list[dict[str, Any]] = []
-    for position in live_positions:
+    short_positions = [row for row in reconciled.values() if str(row.get("side", "")).lower() == "short"]
+    for position in short_positions:
+        symbol = str(position.get("symbol", ""))
+        try:
+            response = client.close_position(symbol)
+            close_requests.append({
+                "symbol": symbol,
+                "qty": abs(float(position["qty"])),
+                "status": response.get("status", "close_requested"),
+                "order_id": response.get("id"),
+            })
+        except Exception as exc:  # noqa: BLE001 — fail-closed boundary for SDK and transport errors
+            return {"status": "LOCKED_CLOSE_FAILED", "error": str(exc), "lockout": lockout_state,
+                    "cancelled_orders": cancelled, "close_requests": close_requests}
+
+    try:
+        after_short_closes = client.get_positions()
+        reconciled_after_shorts = _reconcile_managed_positions(after_short_closes, expected)
+    except Exception as exc:  # noqa: BLE001 — fail-closed boundary for SDK and transport errors
+        return {"status": "LOCKED_CLOSE_UNVERIFIED", "error": str(exc), "lockout": lockout_state,
+                "cancelled_orders": cancelled, "close_requests": close_requests}
+    remaining_shorts = sorted(
+        symbol for symbol, row in reconciled_after_shorts.items()
+        if str(row.get("side", "")).lower() == "short"
+    )
+    if remaining_shorts:
+        return {"status": "LOCKED_CLOSE_PENDING", "remaining_symbols": remaining_shorts,
+                "lockout": lockout_state, "cancelled_orders": cancelled, "close_requests": close_requests}
+
+    # Only after every managed short is confirmed flat may protective long legs close.
+    long_positions = [
+        row for row in reconciled_after_shorts.values()
+        if str(row.get("side", "")).lower() == "long"
+    ]
+    for position in long_positions:
         symbol = str(position.get("symbol", ""))
         try:
             response = client.close_position(symbol)

@@ -12,6 +12,8 @@ state before reporting submission success.
 - S3 intent persistence is mandatory before order submission; write failure blocks entry.
 - New S3 intent objects use `IfNoneMatch="*"`; duplicate IDs are rejected.
 - Broker lifecycle and verified-close updates use S3 ETag `IfMatch` compare-and-swap. A concurrent write causes a fail-closed error rather than overwriting newer state.
+- The scan runner and guardian share a non-expiring S3 execution mutex at `zdi/locks/paper-execution.json`; a second process cannot enter the critical section while the first owns it.
+- The mutex is released only after verifying its owner token and ETag. If a process crashes or release cannot be verified, the lock remains and requires manual operator review/removal after broker state is checked.
 - A process interruption after broker acceptance leaves a durable intent that can
   be reconciled by `client_order_id`.
 - Ledger reads fail closed on malformed objects, missing IDs, incomplete
@@ -27,10 +29,12 @@ state before reporting submission success.
 - `lambda_paper_guardian.py` is a separate Paper-only Lambda entrypoint. It first
   reconciles unresolved broker orders by deterministic client ID, persists lockout
   on unresolved or invalid ledger state, then evaluates the emergency guardian.
-- This handler is code only: it is not deployed, scheduled, or granted AWS IAM
-  permissions. The lockout object must already exist and be explicitly unlocked
-  before normal guardian checks. No daily-loss trigger is active because a trusted
-  daily P&L feed and configured limit have not been integrated.
+- This handler is code only: it is not deployed or scheduled. Its future least-privilege
+  role must permit S3 GetObject/PutObject on the ZDI state prefix and DeleteObject
+  only on the execution-lock key. The scan runner's AWS identity needs the same
+  lock-key permissions. The lockout object must already exist and be explicitly
+  unlocked before normal guardian checks. No daily-loss trigger is active because
+  a trusted daily P&L feed and configured limit have not been integrated.
 - Do not enable `ZDI_AUTO_EXECUTION_ENABLED` until closure-state reconciliation,
   guardian concurrency controls, alerting, least-privilege IAM, and Paper integration
   tests are complete.
@@ -60,7 +64,6 @@ whose aggregate side/quantity differs from the durable ledger. It cancels only
 orders with a ZDI client ID and closes short legs before long protective legs.
 This is not atomic: a broker may partially fill or reject a close request.
 
-Verified close/flat state is now persisted with conditional ETag updates. A
-global scan/guardian mutex, alerting, least-privilege IAM, and Paper integration
-race tests remain required. Until those gates pass, the guardian must not be
-scheduled for unattended use.
+Verified close/flat state is now persisted with conditional ETag updates. The shared scan/guardian mutex is now implemented. Alerting, least-privilege IAM,
+stale-lock recovery procedure, and Paper integration race tests remain required.
+Until those gates pass, the guardian must not be scheduled for unattended use.

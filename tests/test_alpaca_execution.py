@@ -3,8 +3,6 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from zdi.trade_ledger import record_order_intent
-
 from zdi.alpaca_execution import (
     PAPER_API_URL,
     AlpacaExecutionError,
@@ -13,6 +11,7 @@ from zdi.alpaca_execution import (
     load_alpaca_credentials,
     verify_paper_account,
 )
+from zdi.trade_ledger import record_order_intent
 
 ET = ZoneInfo("America/New_York")
 EXPIRY = "2026-12-31"

@@ -128,23 +128,24 @@ def test_emergency_response_cancels_then_closes_short_before_long_and_locks_out(
     assert json.loads(s3.objects["zdi/risk/entry-lockout.json"])["locked"] is True
 
 
-def test_untracked_spxw_open_order_blocks_emergency_liquidation():
+def test_untracked_spxw_order_blocks_liquidation_but_cancels_known_zdi_orders():
     s3 = FakeS3()
     manual_order = {
         "id": "manual-spxw-order",
         "client_order_id": "manual-order",
         "symbol": "SPXW261231P07000000",
     }
+    zdi_order = {"id": "open-zdi", "client_order_id": "zdi-20261231-pending"}
     client = FakeClient(
         positions=[
             position(PUT_LONG, "long", -180),
             position(PUT_SHORT, "short", -130),
         ],
-        orders=[manual_order],
+        orders=[manual_order, zdi_order],
     )
-    result = execute_emergency_response(client, s3, "zdinithish", [managed_trade()], kill_switch=True)
-    assert result["status"] == "LOCKED_PREFLIGHT_FAILED"
-    assert client.cancelled == []
+    result = execute_emergency_response(client, s3, "zdinithish", [managed_trade()])
+    assert result["status"] == "LOCKED_CANCEL_PENDING"
+    assert client.cancelled == ["open-zdi"]
     assert client.closed == []
     assert entry_allowed(s3, "zdinithish") is False
 

@@ -13,7 +13,7 @@ from zdi.paper_risk_guardian import (
     load_guardian_managed_trades,
     persist_entry_lockout,
 )
-from zdi.trade_ledger import TradeLedgerError, reconcile_unresolved_orders
+from zdi.trade_ledger import reconcile_unresolved_orders
 
 
 def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
@@ -38,7 +38,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
                 return {"status": "LOCKED_UNRESOLVED_ORDERS", "lockout": state,
                         "unresolved": reconciliation["unresolved"]}
             trades = load_guardian_managed_trades(s3, bucket)
-        except (TradeLedgerError, Exception) as exc:
+        except Exception as exc:
             try:
                 state = persist_entry_lockout(
                     s3, bucket, [{"reason": "LEDGER_RECONCILIATION_FAILED", "detail": str(exc)[:300]}],

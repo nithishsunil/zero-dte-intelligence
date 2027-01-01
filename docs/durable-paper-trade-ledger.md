@@ -10,7 +10,8 @@ state before reporting submission success.
 ## Safety properties
 
 - S3 intent persistence is mandatory before order submission; write failure blocks entry.
-- The S3 object is created with `IfNoneMatch="*"`; duplicate IDs are rejected.
+- New S3 intent objects use `IfNoneMatch="*"`; duplicate IDs are rejected.
+- Broker lifecycle and verified-close updates use S3 ETag `IfMatch` compare-and-swap. A concurrent write causes a fail-closed error rather than overwriting newer state.
 - A process interruption after broker acceptance leaves a durable intent that can
   be reconciled by `client_order_id`.
 - Ledger reads fail closed on malformed objects, missing IDs, incomplete
@@ -46,6 +47,11 @@ orders, rejected orders, and broker/API timeouts need explicit reconciliation
 before emergency liquidation can be considered safe. A symbol with ambiguous
 manual ownership must never be closed automatically.
 
+ETag compare-and-swap protects updates to an individual ledger object from lost
+writes. It does not yet serialize the entire scan/guardian workflow or prevent
+two separate order intents from being created concurrently. A global execution
+mutex and end-to-end race tests remain required before unattended Paper use.
+
 
 ## Guardian and lifecycle boundaries
 
@@ -54,8 +60,7 @@ whose aggregate side/quantity differs from the durable ledger. It cancels only
 orders with a ZDI client ID and closes short legs before long protective legs.
 This is not atomic: a broker may partially fill or reject a close request.
 
-A remaining lifecycle requirement is to persist verified close/flat state back
-to the ledger and prevent stale historical filled records from being interpreted
-as current ownership after operator unlock. Until that lifecycle transition and
-concurrent-writer protection are implemented, the guardian must not be scheduled
-for unattended production use.
+Verified close/flat state is now persisted with conditional ETag updates. A
+global scan/guardian mutex, alerting, least-privilege IAM, and Paper integration
+race tests remain required. Until those gates pass, the guardian must not be
+scheduled for unattended use.

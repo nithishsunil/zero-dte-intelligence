@@ -90,7 +90,9 @@ def test_broker_response_updates_existing_intent():
     })
     assert updated["broker_order_id"] == "alpaca-123"
     assert updated["filled_quantity"] == 1
-    assert updated["broker_status"] == "partially_filled"\n    assert updated["status"] == "PARTIALLY_FILLED"\n    assert [leg["filled_qty"] for leg in updated["legs"]] == [1, 1]
+    assert updated["broker_status"] == "partially_filled"
+    assert updated["status"] == "PARTIALLY_FILLED"
+    assert [leg["filled_qty"] for leg in updated["legs"]] == [1, 1]
 
 
 def test_ledger_read_failure_fails_closed():

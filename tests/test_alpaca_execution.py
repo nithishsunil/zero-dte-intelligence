@@ -12,6 +12,7 @@ from zdi.alpaca_execution import (
     calculate_daily_pnl,
     execute_qualifying_candidates,
     load_alpaca_credentials,
+    paper_account_dedicated_to_zdi,
     verify_paper_account,
 )
 from zdi.trade_ledger import record_order_intent
@@ -151,6 +152,13 @@ def test_paper_client_refuses_non_spxw_emergency_position_close():
         client.close()
 
     assert requests == []
+
+
+def test_paper_account_dedication_requires_explicit_opt_in(monkeypatch):
+    monkeypatch.delenv("ZDI_PAPER_ACCOUNT_DEDICATED", raising=False)
+    assert paper_account_dedicated_to_zdi() is False
+    monkeypatch.setenv("ZDI_PAPER_ACCOUNT_DEDICATED", "true")
+    assert paper_account_dedicated_to_zdi() is True
 
 
 def test_daily_pnl_uses_current_equity_minus_previous_close_equity():

@@ -33,7 +33,7 @@ class FakeLedgerS3:
         from botocore.exceptions import ClientError
         if Key not in self.objects:
             raise ClientError({"Error": {"Code": "NoSuchKey", "Message": "missing"}}, "GetObject")
-        return {"Body": LedgerBody(self.objects[Key])}
+        return {"Body": LedgerBody(self.objects[Key]), "ETag": '"fake-etag"'}
 
     def put_object(self, *, Bucket, Key, Body, **kwargs):
         if kwargs.get("IfNoneMatch") == "*" and Key in self.objects:

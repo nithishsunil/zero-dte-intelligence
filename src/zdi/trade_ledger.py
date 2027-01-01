@@ -154,7 +154,7 @@ def record_broker_order(s3: Any, bucket: str, response: dict[str, Any]) -> dict[
             "updated_at": datetime.now(UTC).isoformat(),
         })
     except (KeyError, TypeError, ValueError, OverflowError) as exc:
-        raise TradeLedgerError("Broker fill metadata is invalid; ledger state is not updated.") from exc
+        raise TradeLedgerError(f"Broker fill metadata is invalid; ledger state is not updated: {exc}") from exc
     try:
         s3.put_object(
             Bucket=bucket,

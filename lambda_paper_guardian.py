@@ -6,7 +6,12 @@ from typing import Any
 
 import boto3
 
-from zdi.alpaca_execution import AlpacaPaperClient, calculate_daily_pnl, load_alpaca_credentials
+from zdi.alpaca_execution import (
+    AlpacaPaperClient,
+    calculate_daily_pnl,
+    load_alpaca_credentials,
+    paper_account_dedicated_to_zdi,
+)
 from zdi.execution_lock import paper_execution_lock
 from zdi.paper_risk_guardian import (
     DEFAULT_EMERGENCY_LOSS_FRACTION,
@@ -28,6 +33,11 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     key, secret = load_alpaca_credentials()
     if not key or not secret:
         return {"status": "LOCKED_CONFIGURATION_ERROR", "reason": "Alpaca Paper credentials are unavailable."}
+    if not paper_account_dedicated_to_zdi():
+        return {
+            "status": "LOCKED_CONFIGURATION_ERROR",
+            "reason": "ZDI_PAPER_ACCOUNT_DEDICATED=true is required; do not liquidate positions in a shared/manual Paper account.",
+        }
 
     s3 = boto3.client("s3")
     client = AlpacaPaperClient(key, secret)

@@ -259,3 +259,37 @@ def reconcile_unresolved_orders(s3: Any, bucket: str, broker: Any) -> dict[str, 
         else:
             reconciled.append(client_id)
     return {"reconciled": reconciled, "unresolved": unresolved}
+
+
+
+def load_guardian_managed_trades(s3: Any, bucket: str) -> list[dict[str, Any]]:
+    """Return only actually filled SPXW legs with quantities safe for guardian reconciliation.
+
+    Intended quantities are never treated as positions. Partial fills are scaled
+    from Alpaca's filled combo quantity; inconsistent per-leg quantities fail closed.
+    """
+    managed: list[dict[str, Any]] = []
+    for record in load_managed_trades(s3, bucket):
+        filled_quantity = int(record.get("filled_quantity", 0))
+        if filled_quantity <= 0:
+            continue
+        quantity = int(record.get("quantity", 0))
+        if quantity <= 0 or filled_quantity > quantity:
+            raise TradeLedgerError("Filled trade quantity is inconsistent with the original intent.")
+        legs: list[dict[str, Any]] = []
+        for leg in record["legs"]:
+            expected_filled = filled_quantity * int(leg["ratio_qty"])
+            if int(leg.get("filled_qty", -1)) != expected_filled:
+                raise TradeLedgerError(
+                    "Per-leg filled quantities do not reconcile to the broker's filled combo quantity."
+                )
+            if expected_filled > 0:
+                legs.append({**leg, "qty": expected_filled})
+        if not legs:
+            continue
+        managed.append({
+            **record,
+            "max_loss": round(float(record["max_loss"]) * filled_quantity / quantity, 2),
+            "legs": legs,
+        })
+    return managed

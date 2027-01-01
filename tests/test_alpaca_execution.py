@@ -3,6 +3,8 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from zdi.trade_ledger import record_order_intent
+
 from zdi.alpaca_execution import (
     PAPER_API_URL,
     AlpacaExecutionError,
@@ -281,4 +283,24 @@ def test_minimum_ranking_score_is_required():
         now_et=datetime(2026, 12, 31, 10, 0, tzinfo=ET),
     )
     assert result["status"] == "NO_QUALIFYING_CANDIDATE"
+    assert client.submitted == []
+
+
+
+def test_unresolved_intent_blocks_new_paper_entry_without_resubmission():
+    client = FakeAlpaca()
+    results = {"bull_put_credit_spread": {"status": "CANDIDATES", "candidates": [vertical_candidate()]}}
+    payload, max_loss = build_order_payload("bull_put_credit_spread", vertical_candidate(), EXPIRY)
+    ledger = FakeLedgerS3()
+    record_order_intent(
+        ledger, "zdi-state", strategy="bull_put_credit_spread",
+        payload=payload, max_loss=max_loss,
+    )
+    with pytest.raises(AlpacaExecutionError, match="Unresolved ZDI order intents"):
+        execute_qualifying_candidates(
+            results, client, EXPIRY, {"credit_spread": 500},
+            spot_quote_age_seconds=1,
+            now_et=datetime(2026, 12, 31, 10, 0, tzinfo=ET),
+            ledger_s3=ledger, ledger_bucket="zdi-state",
+        )
     assert client.submitted == []

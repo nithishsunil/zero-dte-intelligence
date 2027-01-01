@@ -154,6 +154,22 @@ def test_paper_client_refuses_non_spxw_emergency_position_close():
     assert requests == []
 
 
+def test_load_alpaca_credentials_reads_ssm_secure_strings_when_env_is_missing(monkeypatch):
+    monkeypatch.delenv("AL_PAPER_KEY", raising=False)
+    monkeypatch.delenv("AL_PAPER_SECRET", raising=False)
+
+    class FakeSSM:
+        def get_parameter(self, *, Name, WithDecryption):
+            assert WithDecryption is True
+            values = {
+                "/zdi/alpaca/paper-key": "paper-key",
+                "/zdi/alpaca/paper-secret": "paper-secret",
+            }
+            return {"Parameter": {"Value": values[Name]}}
+
+    assert load_alpaca_credentials(ssm_client=FakeSSM()) == ("paper-key", "paper-secret")
+
+
 def test_paper_account_dedication_requires_explicit_opt_in(monkeypatch):
     monkeypatch.delenv("ZDI_PAPER_ACCOUNT_DEDICATED", raising=False)
     assert paper_account_dedicated_to_zdi() is False

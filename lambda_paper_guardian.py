@@ -12,6 +12,7 @@ from zdi.paper_risk_guardian import (
     execute_emergency_response,
     persist_entry_lockout,
 )
+from zdi.execution_lock import paper_execution_lock
 from zdi.trade_ledger import (
     load_guardian_managed_trades,
     mark_guardian_trades_closed,
@@ -31,47 +32,48 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     s3 = boto3.client("s3")
     client = AlpacaPaperClient(key, secret)
     try:
-        try:
-            reconciliation = reconcile_unresolved_orders(s3, bucket, client)
-            if reconciliation["unresolved"]:
-                state = persist_entry_lockout(
-                    s3, bucket,
-                    [{"reason": "UNRESOLVED_BROKER_ORDERS", "client_order_ids": reconciliation["unresolved"]}],
-                )
-                return {"status": "LOCKED_UNRESOLVED_ORDERS", "lockout": state,
-                        "unresolved": reconciliation["unresolved"]}
-            trades = load_guardian_managed_trades(s3, bucket)
-        except Exception as exc:
+        with paper_execution_lock(s3, bucket):
             try:
-                state = persist_entry_lockout(
-                    s3, bucket, [{"reason": "LEDGER_RECONCILIATION_FAILED", "detail": str(exc)[:300]}],
-                )
-            except Exception:
-                state = {"locked": True, "persisted": False}
-            return {"status": "LOCKED_LEDGER_ERROR", "reason": str(exc), "lockout": state}
-
-        try:
-            fraction = float(os.getenv("ZDI_EMERGENCY_LOSS_FRACTION", str(DEFAULT_EMERGENCY_LOSS_FRACTION)))
-        except ValueError:
-            fraction = float("nan")
-        kill_switch = os.getenv("ZDI_PAPER_KILL_SWITCH", "").strip().lower() == "true"
-        result = execute_emergency_response(
-            client, s3, bucket, trades,
-            emergency_loss_fraction=fraction,
-            kill_switch=kill_switch,
-        )
-        if result.get("status") == "EMERGENCY_CLOSED":
-            try:
-                result["closed_ledger_records"] = mark_guardian_trades_closed(s3, bucket)
+                reconciliation = reconcile_unresolved_orders(s3, bucket, client)
+                if reconciliation["unresolved"]:
+                    state = persist_entry_lockout(
+                        s3, bucket,
+                        [{"reason": "UNRESOLVED_BROKER_ORDERS", "client_order_ids": reconciliation["unresolved"]}],
+                    )
+                    return {"status": "LOCKED_UNRESOLVED_ORDERS", "lockout": state,
+                            "unresolved": reconciliation["unresolved"]}
+                trades = load_guardian_managed_trades(s3, bucket)
             except Exception as exc:
-                # Broker-flat was verified, but stale ledger ownership must not be
-                # reused until the durable closure transition succeeds.
-                state = persist_entry_lockout(
-                    s3, bucket, [{"reason": "CLOSED_LEDGER_PERSIST_FAILED", "detail": str(exc)[:300]}]
-                )
-                result["status"] = "LOCKED_CLOSED_LEDGER_PERSIST_FAILED"
-                result["lockout"] = state
-                result["ledger_error"] = str(exc)
-        return result
+                try:
+                    state = persist_entry_lockout(
+                        s3, bucket, [{"reason": "LEDGER_RECONCILIATION_FAILED", "detail": str(exc)[:300]}],
+                    )
+                except Exception:
+                    state = {"locked": True, "persisted": False}
+                return {"status": "LOCKED_LEDGER_ERROR", "reason": str(exc), "lockout": state}
+
+            try:
+                fraction = float(os.getenv("ZDI_EMERGENCY_LOSS_FRACTION", str(DEFAULT_EMERGENCY_LOSS_FRACTION)))
+            except ValueError:
+                fraction = float("nan")
+            kill_switch = os.getenv("ZDI_PAPER_KILL_SWITCH", "").strip().lower() == "true"
+            result = execute_emergency_response(
+                client, s3, bucket, trades,
+                emergency_loss_fraction=fraction,
+                kill_switch=kill_switch,
+            )
+            if result.get("status") == "EMERGENCY_CLOSED":
+                try:
+                    result["closed_ledger_records"] = mark_guardian_trades_closed(s3, bucket)
+                except Exception as exc:
+                    # Broker-flat was verified, but stale ledger ownership must not be
+                    # reused until the durable closure transition succeeds.
+                    state = persist_entry_lockout(
+                        s3, bucket, [{"reason": "CLOSED_LEDGER_PERSIST_FAILED", "detail": str(exc)[:300]}]
+                    )
+                    result["status"] = "LOCKED_CLOSED_LEDGER_PERSIST_FAILED"
+                    result["lockout"] = state
+                    result["ledger_error"] = str(exc)
+            return result
     finally:
         client.close()

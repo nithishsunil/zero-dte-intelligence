@@ -65,6 +65,7 @@ def _configure_guardian_lambda(monkeypatch):
     client = SimpleNamespace(
         close=lambda: None,
         get_account=lambda: {"equity": "98000", "last_equity": "100000"},
+        get_orders=lambda status: [],
     )
     monkeypatch.setattr(lambda_paper_guardian, "AlpacaPaperClient", lambda key, secret: client)
     monkeypatch.setattr(lambda_paper_guardian.boto3, "client", lambda service: object())

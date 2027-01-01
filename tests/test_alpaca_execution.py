@@ -9,6 +9,7 @@ from zdi.alpaca_execution import (
     PAPER_API_URL,
     AlpacaExecutionError,
     AlpacaPaperClient,
+    calculate_daily_pnl,
     build_order_payload,
     execute_qualifying_candidates,
     load_alpaca_credentials,
@@ -151,6 +152,17 @@ def test_paper_client_refuses_non_spxw_emergency_position_close():
         client.close()
 
     assert requests == []
+
+
+def test_daily_pnl_uses_current_equity_minus_previous_close_equity():
+    assert calculate_daily_pnl({"equity": "98000.25", "last_equity": "100000.00"}) == -1999.75
+
+
+def test_daily_pnl_rejects_missing_or_nonfinite_account_equity():
+    with pytest.raises(AlpacaExecutionError, match="equity and last_equity"):
+        calculate_daily_pnl({"equity": "100000"})
+    with pytest.raises(AlpacaExecutionError, match="not finite"):
+        calculate_daily_pnl({"equity": "NaN", "last_equity": "100000"})
 
 
 def test_paper_account_verification_returns_only_safe_summary_fields():

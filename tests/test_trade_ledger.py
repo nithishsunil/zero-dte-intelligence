@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-import json
-
 import pytest
+from botocore.exceptions import ClientError
 
 from zdi.trade_ledger import (
     TradeLedgerError,
@@ -30,7 +29,7 @@ class FakeS3:
 
     def get_object(self, *, Bucket, Key):
         if Key not in self.objects:
-            raise RuntimeError("NoSuchKey")
+            raise ClientError({"Error": {"Code": "NoSuchKey", "Message": "missing"}}, "GetObject")
         return {"Body": Body(self.objects[Key])}
 
     def put_object(self, *, Bucket, Key, Body, **kwargs):

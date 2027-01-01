@@ -40,14 +40,26 @@ def paper_account_dedicated_to_zdi() -> bool:
     return os.getenv("ZDI_PAPER_ACCOUNT_DEDICATED", "false").strip().lower() == "true"
 
 
-def load_alpaca_credentials() -> tuple[str, str]:
-    """Load paper keys from environment first, then an untracked auth.properties file."""
+def load_alpaca_credentials(ssm_client: Any | None = None) -> tuple[str, str]:
+    """Load Paper keys from environment/file, optionally falling back to SSM SecureString."""
     properties_path = Path(__file__).resolve().parents[2] / "auth.properties"
     parser = configparser.ConfigParser()
     if properties_path.is_file():
         parser.read(properties_path, encoding="utf-8")
     key = os.getenv("AL_PAPER_KEY") or parser.get("ALPACA", "AL_PAPER_KEY", fallback="")
     secret = os.getenv("AL_PAPER_SECRET") or parser.get("ALPACA", "AL_PAPER_SECRET", fallback="")
+    if ssm_client is not None:
+        try:
+            if not key:
+                key = ssm_client.get_parameter(
+                    Name="/zdi/alpaca/paper-key", WithDecryption=True
+                )["Parameter"]["Value"]
+            if not secret:
+                secret = ssm_client.get_parameter(
+                    Name="/zdi/alpaca/paper-secret", WithDecryption=True
+                )["Parameter"]["Value"]
+        except Exception as exc:
+            raise AlpacaExecutionError("Unable to retrieve Alpaca Paper credentials from SSM SecureString parameters.") from exc
     return key.strip().strip('"').strip("'"), secret.strip().strip('"').strip("'")
 
 

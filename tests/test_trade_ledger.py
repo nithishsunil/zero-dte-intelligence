@@ -398,13 +398,18 @@ def test_broker_update_uses_etag_compare_and_swap():
 def test_verified_close_uses_etag_compare_and_swap():
     class RacingS3(FakeS3):
         race = False
+        trade_reads = 0
 
         def get_object(self, *, Bucket, Key):
             result = super().get_object(Bucket=Bucket, Key=Key)
             if self.race and Key.startswith("zdi/trades/"):
-                self.race = False
-                concurrent = json.loads(result["Body"].read().decode("utf-8"))
-                self.objects[Key] = json.dumps({**concurrent, "concurrent_marker": True}).encode("utf-8")
+                self.trade_reads += 1
+                # First read is the ledger listing; mutate after the subsequent
+                # conditional-update read so its captured ETag is stale.
+                if self.trade_reads == 2:
+                    self.race = False
+                    concurrent = json.loads(result["Body"].read().decode("utf-8"))
+                    self.objects[Key] = json.dumps({**concurrent, "concurrent_marker": True}).encode("utf-8")
             return result
 
     s3 = RacingS3()

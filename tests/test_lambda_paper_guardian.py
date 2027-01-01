@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from contextlib import nullcontext
+from types import SimpleNamespace
+
 import lambda_paper_guardian
 
 
@@ -14,3 +17,45 @@ def test_guardian_lambda_fails_closed_without_paper_credentials(monkeypatch):
     monkeypatch.setattr(lambda_paper_guardian, "load_alpaca_credentials", lambda: ("", ""))
     result = lambda_paper_guardian.lambda_handler({}, None)
     assert result["status"] == "LOCKED_CONFIGURATION_ERROR"
+
+
+def _configure_guardian_lambda(monkeypatch):
+    monkeypatch.setenv("ZDI_STATE_BUCKET", "zdinithish")
+    monkeypatch.setattr(lambda_paper_guardian, "load_alpaca_credentials", lambda: ("paper-key", "paper-secret"))
+    client = SimpleNamespace(close=lambda: None)
+    monkeypatch.setattr(lambda_paper_guardian, "AlpacaPaperClient", lambda key, secret: client)
+    monkeypatch.setattr(lambda_paper_guardian.boto3, "client", lambda service: object())
+    monkeypatch.setattr(lambda_paper_guardian, "paper_execution_lock", lambda s3, bucket: nullcontext())
+    return client
+
+
+def test_guardian_cancels_broker_confirmed_pending_order_and_closes_partial_trade(monkeypatch):
+    _configure_guardian_lambda(monkeypatch)
+    calls = {}
+    monkeypatch.setattr(lambda_paper_guardian, "reconcile_unresolved_orders", lambda *args: {
+        "reconciled": [], "unresolved": ["zdi-pending-12345678"], "ambiguous": []
+    })
+    monkeypatch.setattr(lambda_paper_guardian, "load_guardian_managed_trades", lambda *args: [{"client_order_id": "zdi-partial"}])
+    monkeypatch.setattr(lambda_paper_guardian, "persist_entry_lockout", lambda *args: {"locked": True})
+    def emergency(*args, **kwargs):
+        calls["kill_switch"] = kwargs.get("kill_switch")
+        return {"status": "EMERGENCY_CLOSED"}
+    monkeypatch.setattr(lambda_paper_guardian, "execute_emergency_response", emergency)
+    monkeypatch.setattr(lambda_paper_guardian, "mark_guardian_trades_closed", lambda *args: ["zdi-partial"])
+    result = lambda_paper_guardian.lambda_handler({}, None)
+    assert calls["kill_switch"] is True
+    assert result["status"] == "LOCKED_PENDING_ORDER_CANCELLED"
+    assert result["closed_ledger_records"] == ["zdi-partial"]
+
+
+def test_guardian_does_not_assume_missing_broker_order_is_safe(monkeypatch):
+    _configure_guardian_lambda(monkeypatch)
+    calls = {"emergency": False}
+    monkeypatch.setattr(lambda_paper_guardian, "reconcile_unresolved_orders", lambda *args: {
+        "reconciled": [], "unresolved": ["zdi-unknown-12345678"], "ambiguous": ["zdi-unknown-12345678"]
+    })
+    monkeypatch.setattr(lambda_paper_guardian, "persist_entry_lockout", lambda *args: {"locked": True})
+    monkeypatch.setattr(lambda_paper_guardian, "execute_emergency_response", lambda *args, **kwargs: calls.update(emergency=True))
+    result = lambda_paper_guardian.lambda_handler({}, None)
+    assert result["status"] == "LOCKED_UNRESOLVED_ORDERS"
+    assert calls["emergency"] is False

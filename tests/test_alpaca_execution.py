@@ -211,6 +211,22 @@ def test_auto_execution_submits_only_best_candidate_to_paper():
     assert PAPER_API_URL == "https://paper-api.alpaca.markets"
 
 
+def test_contract_override_cannot_raise_one_contract_hard_limit():
+    client = FakeAlpaca()
+    candidate = vertical_candidate()
+    candidate["contracts"] = 2
+    results = {"bull_put_credit_spread": {"status": "CANDIDATES", "candidates": [candidate]}}
+    with pytest.raises(AlpacaExecutionError, match="exceeds the configured maximum 1"):
+        execute_qualifying_candidates(
+            results, client, EXPIRY, {"credit_spread": 500},
+            spot_quote_age_seconds=1,
+            now_et=datetime(2026, 12, 31, 10, 0, tzinfo=ET),
+            ledger_s3=FakeLedgerS3(), ledger_bucket="zdi-state",
+            max_contracts=5,
+        )
+    assert client.submitted == []
+
+
 def test_blocks_order_submission_when_durable_ledger_is_unavailable():
     client = FakeAlpaca()
     results = {"bull_put_credit_spread": {"status": "CANDIDATES", "candidates": [vertical_candidate()]}}

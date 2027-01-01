@@ -10,7 +10,7 @@ import json
 from datetime import UTC, datetime
 from typing import Any
 
-from zdi.alpaca_execution import AlpacaExecutionError
+from zdi.alpaca_execution import SPXW_SYMBOL
 
 LOCKOUT_KEY = "zdi/risk/entry-lockout.json"
 ZDI_ORDER_PREFIX = "zdi-"
@@ -22,7 +22,7 @@ class RiskGuardianError(RuntimeError):
 
 
 def _is_spxw(symbol: str) -> bool:
-    return symbol.startswith("SPXW") and len(symbol) == 15
+    return SPXW_SYMBOL.fullmatch(symbol) is not None
 
 
 def evaluate_emergency_triggers(

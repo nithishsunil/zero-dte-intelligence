@@ -8,6 +8,7 @@ from zdi.trade_ledger import (
     load_managed_trades,
     record_broker_order,
     record_order_intent,
+    reconcile_unresolved_orders,
 )
 
 CALL = "SPXW261231C07000000"
@@ -118,3 +119,81 @@ def test_malformed_ledger_record_fails_closed():
     s3.objects["zdi/trades/zdi-20261231-unit-test.json"] = b"not-json"
     with pytest.raises(TradeLedgerError, match="complete durable trade ledger"):
         load_managed_trades(s3, "zdi-state")
+
+
+
+def test_reconcile_attaches_existing_broker_order_without_resubmitting():
+    s3 = FakeS3()
+    record_order_intent(s3, "zdi-state", strategy="test", payload=payload(), max_loss=450)
+
+    class Broker:
+        def __init__(self):
+            self.lookups = []
+
+        def get_order_by_client_id(self, client_order_id):
+            self.lookups.append(client_order_id)
+            return {
+                "client_order_id": client_order_id,
+                "id": "alpaca-reconciled",
+                "status": "filled",
+                "filled_qty": "1",
+                "filled_avg_price": "1.10",
+            }
+
+    broker = Broker()
+    result = reconcile_unresolved_orders(s3, "zdi-state", broker)
+    assert result == {
+        "reconciled": [payload()["client_order_id"]],
+        "unresolved": [],
+    }
+    assert broker.lookups == [payload()["client_order_id"]]
+    record = load_managed_trades(s3, "zdi-state")[0]
+    assert record["status"] == "FILLED"
+    assert record["broker_order_id"] == "alpaca-reconciled"
+
+
+def test_reconcile_keeps_missing_broker_order_unresolved():
+    s3 = FakeS3()
+    record_order_intent(s3, "zdi-state", strategy="test", payload=payload(), max_loss=450)
+
+    class Broker:
+        def get_order_by_client_id(self, client_order_id):
+            return None
+
+    result = reconcile_unresolved_orders(s3, "zdi-state", Broker())
+    assert result == {
+        "reconciled": [],
+        "unresolved": [payload()["client_order_id"]],
+    }
+    assert load_managed_trades(s3, "zdi-state")[0]["status"] == "SUBMISSION_INTENT"
+
+
+def test_reconcile_updates_partial_fill_and_keeps_order_unresolved():
+    s3 = FakeS3()
+    record_order_intent(s3, "zdi-state", strategy="test", payload=payload(), max_loss=450)
+
+    class Broker:
+        def get_order_by_client_id(self, client_order_id):
+            return {
+                "client_order_id": client_order_id,
+                "id": "alpaca-partial",
+                "status": "partially_filled",
+                "filled_qty": "0",
+            }
+
+    result = reconcile_unresolved_orders(s3, "zdi-state", Broker())
+    assert result["reconciled"] == []
+    assert result["unresolved"] == [payload()["client_order_id"]]
+    assert load_managed_trades(s3, "zdi-state")[0]["status"] == "PARTIALLY_FILLED"
+
+
+def test_reconcile_broker_lookup_failure_fails_closed():
+    s3 = FakeS3()
+    record_order_intent(s3, "zdi-state", strategy="test", payload=payload(), max_loss=450)
+
+    class Broker:
+        def get_order_by_client_id(self, client_order_id):
+            raise RuntimeError("broker timeout")
+
+    with pytest.raises(TradeLedgerError, match="Broker state could not be verified"):
+        reconcile_unresolved_orders(s3, "zdi-state", Broker())

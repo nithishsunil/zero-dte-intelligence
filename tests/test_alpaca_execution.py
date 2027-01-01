@@ -16,6 +16,30 @@ ET = ZoneInfo("America/New_York")
 EXPIRY = "2026-12-31"
 
 
+class LedgerBody:
+    def __init__(self, value):
+        self.value = value
+
+    def read(self):
+        return self.value
+
+
+class FakeLedgerS3:
+    def __init__(self):
+        self.objects = {}
+
+    def get_object(self, *, Bucket, Key):
+        from botocore.exceptions import ClientError
+        if Key not in self.objects:
+            raise ClientError({"Error": {"Code": "NoSuchKey", "Message": "missing"}}, "GetObject")
+        return {"Body": LedgerBody(self.objects[Key])}
+
+    def put_object(self, *, Bucket, Key, Body, **kwargs):
+        if kwargs.get("IfNoneMatch") == "*" and Key in self.objects:
+            raise RuntimeError("PreconditionFailed")
+        self.objects[Key] = Body
+
+
 class FakeAlpaca:
     def __init__(self, *, level=3, positions=None, open_orders=None, day_orders=None, existing=None):
         self.account = {
@@ -167,6 +191,8 @@ def test_auto_execution_submits_only_best_candidate_to_paper():
         {"credit_spread": 500},
         spot_quote_age_seconds=2,
         now_et=datetime(2026, 12, 31, 10, 0, tzinfo=ET),
+        ledger_s3=FakeLedgerS3(),
+        ledger_bucket="zdi-state",
     )
     assert result["status"] == "PAPER_ORDERS_SUBMITTED"
     assert len(client.submitted) == 1

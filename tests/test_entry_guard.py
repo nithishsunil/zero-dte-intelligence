@@ -4,8 +4,7 @@ import json
 
 import pytest
 
-from zdi.entry_guard import require_entry_permission
-from zdi.entry_guard import EntryGuardError
+from zdi.entry_guard import EntryGuardError, require_entry_permission
 
 
 class Body:
@@ -35,7 +34,14 @@ def test_active_lockout_blocks_entries():
         require_entry_permission(FakeS3(json.dumps({"locked": True}).encode()), "zdi-state")
 
 
-@pytest.mark.parametrize("s3,bucket", [(FakeS3(None), "zdi-state"), (FakeS3(b"{}"), "zdi-state"), (FakeS3(b'{"locked":false}'), "")])
+@pytest.mark.parametrize(
+    "s3,bucket",
+    [
+        (FakeS3(None), "zdi-state"),
+        (FakeS3(b"{}"), "zdi-state"),
+        (FakeS3(b'{"locked":false}'), ""),
+    ],
+)
 def test_missing_malformed_or_unconfigured_lockout_fails_closed(s3, bucket):
-    with pytest.raises(RiskGuardianError):
+    with pytest.raises(EntryGuardError):
         require_entry_permission(s3, bucket)

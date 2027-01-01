@@ -33,19 +33,23 @@ state before reporting submission success.
 - The guardian Lambda reads `AL_PAPER_KEY`/`AL_PAPER_SECRET` from environment when present, otherwise from SSM SecureString parameters `/zdi/alpaca/paper-key` and `/zdi/alpaca/paper-secret`; its future role needs `ssm:GetParameter` on only those two parameter ARNs.
 - Both Paper entries and the guardian require `ZDI_PAPER_ACCOUNT_DEDICATED=true`. Set it only after confirming the Alpaca Paper account has no manual SPXW positions or orders; same-symbol/side/quantity overlap cannot be distinguished from ZDI ownership by the positions API.
 - This handler is code only: it is not deployed or scheduled. Its future least-privilege
-  role must permit S3 GetObject/PutObject on the ZDI state prefix and DeleteObject
-  only on the execution-lock key. The scan runner's AWS identity needs the same
-  lock-key permissions. The lockout object must already exist and be explicitly
-  unlocked before normal guardian checks. No daily-loss trigger is active because
-  a trusted daily P&L feed and configured limit have not been integrated.
+  role needs S3 ListBucket restricted to prefix `zdi/trades/*`; GetObject/PutObject
+  only for `zdi/trades/*`, `zdi/risk/entry-lockout.json`, and
+  `zdi/locks/paper-execution.json`; and DeleteObject only for the execution-lock
+  key. It also needs ssm:GetParameter only on the two Alpaca parameter ARNs and
+  CloudWatch Logs permissions. The scan runner needs separate state-prefix and
+  lock-key permissions; the existing deployment role must not be broadened blindly.
+  The lockout object must already exist and be explicitly unlocked before normal
+  guardian checks. The daily P&L source is implemented but no daily-loss trigger is
+  active until a positive `ZDI_DAILY_LOSS_LIMIT` is explicitly configured.
 - The scan runner requires an existing `zdi/risk/entry-lockout.json` object with
   `{"locked":false}`; missing or malformed state blocks entries. Seed this object
   manually only after reviewing the Paper account and confirming no ZDI positions
   or orders exist. Emergency lockout writes `{"locked":true,...}` and must only be
   cleared after explicit operator review.
 - Do not enable `ZDI_AUTO_EXECUTION_ENABLED` until alerting, least-privilege IAM,
-  stale-lock recovery, trusted daily P&L/limit policy, and Paper integration tests
-  (including partial multi-leg fills and cancel/fill races) are complete.
+  stale-lock recovery, explicit daily-loss limit configuration, and Paper integration
+  tests (including partial multi-leg fills and cancel/fill races) are complete.
 
 ## Verified close lifecycle
 

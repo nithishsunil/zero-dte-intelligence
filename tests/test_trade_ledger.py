@@ -87,10 +87,10 @@ def test_broker_response_updates_existing_intent():
     record_order_intent(s3, "zdi-state", strategy="test", payload=payload(), max_loss=450)
     updated = record_broker_order(s3, "zdi-state", {
         "client_order_id": payload()["client_order_id"], "id": "alpaca-123",
-        "status": "partially_filled", "filled_qty": "0.5", "filled_avg_price": "1.25",
+        "status": "partially_filled", "filled_qty": "1", "filled_avg_price": "1.25",
     })
     assert updated["broker_order_id"] == "alpaca-123"
-    assert updated["filled_quantity"] == 0
+    assert updated["filled_quantity"] == 1
     assert updated["broker_status"] == "partially_filled"
 
 

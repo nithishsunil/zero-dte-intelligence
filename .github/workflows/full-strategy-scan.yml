@@ -35,6 +35,7 @@ jobs:
       AL_PAPER_SECRET: ${{ secrets.AL_PAPER_SECRET }}
       ZDI_AUTO_EXECUTION_ENABLED: ${{ vars.ZDI_AUTO_EXECUTION_ENABLED || 'false' }}
       ZDI_PAPER_ACCOUNT_DEDICATED: ${{ vars.ZDI_PAPER_ACCOUNT_DEDICATED || 'false' }}
+      ZDI_GUARDIAN_READY: ${{ vars.ZDI_GUARDIAN_READY || 'false' }}
       ZDI_STATE_BUCKET: zdinithish
       ZDI_MAX_RISK_PER_CREDIT_SPREAD: ${{ vars.ZDI_MAX_RISK_PER_CREDIT_SPREAD }}
       ZDI_MAX_RISK_PER_IRON_CONDOR: ${{ vars.ZDI_MAX_RISK_PER_IRON_CONDOR }}
@@ -70,6 +71,10 @@ jobs:
             fi
             if [ "$ZDI_PAPER_ACCOUNT_DEDICATED" != "true" ]; then
               echo "::error::Paper entries require ZDI_PAPER_ACCOUNT_DEDICATED=true."
+              exit 2
+            fi
+            if [ "$ZDI_GUARDIAN_READY" != "true" ]; then
+              echo "::error::Paper entries require ZDI_GUARDIAN_READY=true after guardian deployment, scheduling, and alert verification."
               exit 2
             fi
           fi

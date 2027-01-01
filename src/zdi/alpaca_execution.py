@@ -35,6 +35,11 @@ class AlpacaExecutionError(RuntimeError):
     """Raised when Alpaca Paper cannot safely accept an order."""
 
 
+def paper_guardian_ready() -> bool:
+    """Require an explicit operator attestation that the emergency guardian is live."""
+    return os.getenv("ZDI_GUARDIAN_READY", "false").strip().lower() == "true"
+
+
 def paper_account_dedicated_to_zdi() -> bool:
     """Require an explicit attestation that this Paper account is reserved for ZDI."""
     return os.getenv("ZDI_PAPER_ACCOUNT_DEDICATED", "false").strip().lower() == "true"

@@ -15,7 +15,12 @@ from zdi.alpaca_execution import (
     paper_account_dedicated_to_zdi,
     verify_paper_account,
 )
-from zdi.trade_ledger import record_order_intent
+from zdi.paper_risk_guardian import entry_allowed, execute_emergency_response
+from zdi.trade_ledger import (
+    load_guardian_managed_trades,
+    mark_guardian_trades_closed,
+    record_order_intent,
+)
 
 ET = ZoneInfo("America/New_York")
 EXPIRY = "2026-12-31"
@@ -423,3 +428,82 @@ def test_long_option_full_premium_is_not_limited_by_spread_risk_cap():
     assert result["status"] == "PAPER_ORDERS_SUBMITTED"
     assert result["orders"][0]["max_loss_estimate"] == 1235
     assert client.submitted[0]["limit_price"] == "12.35"
+
+
+def test_paper_entry_to_emergency_close_full_lifecycle_is_ledger_reconciled():
+    s3 = FakeLedgerS3()
+    s3.objects["zdi/risk/entry-lockout.json"] = b'{"locked":false}'
+
+    class FilledAlpaca(FakeAlpaca):
+        def submit_order(self, payload):
+            self.submitted.append(payload)
+            return {
+                "id": "paper-filled-order",
+                "status": "filled",
+                "client_order_id": payload["client_order_id"],
+                "qty": payload["qty"],
+                "filled_qty": "1",
+                "filled_avg_price": "1.25",
+                "limit_price": payload["limit_price"],
+            }
+
+    entry_client = FilledAlpaca()
+    entry = execute_qualifying_candidates(
+        {"bull_put_credit_spread": {"status": "CANDIDATES", "candidates": [vertical_candidate()]}},
+        entry_client,
+        EXPIRY,
+        {"credit_spread": 500},
+        spot_quote_age_seconds=1,
+        now_et=datetime(2026, 12, 31, 10, 0, tzinfo=ET),
+        account_snapshot=entry_client.account,
+        ledger_s3=s3,
+        ledger_bucket="zdi-state",
+    )
+    assert entry["status"] == "PAPER_ORDERS_SUBMITTED"
+    assert len(entry_client.submitted) == 1
+
+    managed = load_guardian_managed_trades(s3, "zdi-state")
+    assert len(managed) == 1
+    assert managed[0]["status"] == "FILLED"
+
+    class GuardianClient:
+        def __init__(self, trade):
+            self.positions = [
+                {
+                    "symbol": leg["symbol"],
+                    "side": leg["side"],
+                    "qty": str(leg["qty"]),
+                    "unrealized_pl": "-310" if leg["side"] == "short" else "0",
+                }
+                for leg in trade["legs"]
+            ]
+            self.orders = []
+            self.closed = []
+
+        def get_positions(self):
+            return list(self.positions)
+
+        def get_orders(self, *, status, after=None):
+            return list(self.orders) if status == "open" else []
+
+        def cancel_order(self, order_id):
+            self.orders = [order for order in self.orders if order["id"] != order_id]
+            return {"id": order_id, "status": "canceled"}
+
+        def close_position(self, symbol):
+            self.closed.append(symbol)
+            self.positions = [row for row in self.positions if row["symbol"] != symbol]
+            return {"id": "close-" + symbol, "status": "accepted"}
+
+    guardian_client = GuardianClient(managed[0])
+    emergency = execute_emergency_response(
+        guardian_client, s3, "zdi-state", managed, kill_switch=True
+    )
+    assert emergency["status"] == "EMERGENCY_CLOSED"
+    assert guardian_client.closed == [
+        next(leg["symbol"] for leg in managed[0]["legs"] if leg["side"] == "short"),
+        next(leg["symbol"] for leg in managed[0]["legs"] if leg["side"] == "long"),
+    ]
+    assert mark_guardian_trades_closed(s3, "zdi-state") == [managed[0]["client_order_id"]]
+    assert entry_allowed(s3, "zdi-state") is False
+

@@ -1,0 +1,61 @@
+"""Scheduled, Paper-only ZDI emergency guardian Lambda entrypoint."""
+from __future__ import annotations
+
+import os
+from typing import Any
+
+import boto3
+
+from zdi.alpaca_execution import AlpacaPaperClient, load_alpaca_credentials
+from zdi.paper_risk_guardian import (
+    DEFAULT_EMERGENCY_LOSS_FRACTION,
+    execute_emergency_response,
+    load_guardian_managed_trades,
+    persist_entry_lockout,
+)
+from zdi.trade_ledger import TradeLedgerError, reconcile_unresolved_orders
+
+
+def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
+    """Reconcile durable Paper orders, then run emergency-only position checks."""
+    bucket = os.getenv("ZDI_STATE_BUCKET", "").strip()
+    if not bucket:
+        return {"status": "LOCKED_CONFIGURATION_ERROR", "reason": "ZDI_STATE_BUCKET is required."}
+    key, secret = load_alpaca_credentials()
+    if not key or not secret:
+        return {"status": "LOCKED_CONFIGURATION_ERROR", "reason": "Alpaca Paper credentials are unavailable."}
+
+    s3 = boto3.client("s3")
+    client = AlpacaPaperClient(key, secret)
+    try:
+        try:
+            reconciliation = reconcile_unresolved_orders(s3, bucket, client)
+            if reconciliation["unresolved"]:
+                state = persist_entry_lockout(
+                    s3, bucket,
+                    [{"reason": "UNRESOLVED_BROKER_ORDERS", "client_order_ids": reconciliation["unresolved"]}],
+                )
+                return {"status": "LOCKED_UNRESOLVED_ORDERS", "lockout": state,
+                        "unresolved": reconciliation["unresolved"]}
+            trades = load_guardian_managed_trades(s3, bucket)
+        except (TradeLedgerError, Exception) as exc:
+            try:
+                state = persist_entry_lockout(
+                    s3, bucket, [{"reason": "LEDGER_RECONCILIATION_FAILED", "detail": str(exc)[:300]}],
+                )
+            except Exception:
+                state = {"locked": True, "persisted": False}
+            return {"status": "LOCKED_LEDGER_ERROR", "reason": str(exc), "lockout": state}
+
+        try:
+            fraction = float(os.getenv("ZDI_EMERGENCY_LOSS_FRACTION", str(DEFAULT_EMERGENCY_LOSS_FRACTION)))
+        except ValueError:
+            fraction = float("nan")
+        kill_switch = os.getenv("ZDI_PAPER_KILL_SWITCH", "").strip().lower() == "true"
+        return execute_emergency_response(
+            client, s3, bucket, trades,
+            emergency_loss_fraction=fraction,
+            kill_switch=kill_switch,
+        )
+    finally:
+        client.close()

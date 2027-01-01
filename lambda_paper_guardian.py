@@ -55,8 +55,37 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
                         s3, bucket,
                         [{"reason": "BROKER_ORDER_STATE_AMBIGUOUS", "client_order_ids": reconciliation["ambiguous"]}],
                     )
+                    # An ambiguous intent must never authorize position liquidation.
+                    # Still cancel any independently visible ZDI open orders so a known
+                    # pending order cannot remain working while entries are locked.
+                    visible_orders = client.get_orders(status="open")
+                    zdi_orders = [
+                        order for order in visible_orders
+                        if str(order.get("client_order_id", "")).startswith("zdi-")
+                    ]
+                    cancelled = []
+                    for order in zdi_orders:
+                        order_id = str(order.get("id", "")).strip()
+                        if not order_id:
+                            return {"status": "LOCKED_AMBIGUOUS_ORDER_CANCEL_FAILED",
+                                    "reason": "Visible ZDI open order has no broker ID.",
+                                    "lockout": state, "unresolved": reconciliation["ambiguous"],
+                                    "cancelled_orders": cancelled}
+                        response = client.cancel_order(order_id)
+                        cancelled.append({"order_id": order_id,
+                                          "status": response.get("status", "cancel_requested")})
+                    remaining = client.get_orders(status="open")
+                    remaining_zdi = [
+                        order for order in remaining
+                        if str(order.get("client_order_id", "")).startswith("zdi-")
+                    ]
+                    if remaining_zdi:
+                        return {"status": "LOCKED_AMBIGUOUS_ORDER_CANCEL_PENDING",
+                                "lockout": state, "unresolved": reconciliation["ambiguous"],
+                                "cancelled_orders": cancelled,
+                                "remaining_order_ids": [str(order.get("id", "unknown")) for order in remaining_zdi]}
                     return {"status": "LOCKED_UNRESOLVED_ORDERS", "lockout": state,
-                            "unresolved": reconciliation["ambiguous"]}
+                            "unresolved": reconciliation["ambiguous"], "cancelled_orders": cancelled}
                 trades = load_guardian_managed_trades(s3, bucket)
                 if reconciliation["unresolved"]:
                     state = persist_entry_lockout(

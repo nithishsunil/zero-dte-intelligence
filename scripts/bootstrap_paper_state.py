@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import boto3
@@ -45,7 +45,7 @@ def initialize_paper_state(client: Any, s3: Any, bucket: str) -> dict[str, Any]:
         "locked": False,
         "reason": "initial_reviewed_paper_bootstrap",
         "operator_attested": True,
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": datetime.now(UTC).isoformat(),
     }
     try:
         s3.put_object(
@@ -56,7 +56,7 @@ def initialize_paper_state(client: Any, s3: Any, bucket: str) -> dict[str, Any]:
             ServerSideEncryption="AES256",
             IfNoneMatch="*",
         )
-    except Exception as exc:  # noqa: BLE001 — existing or unverifiable state must never be overwritten
+    except Exception as exc:
         raise PaperBootstrapError(
             "Could not create the lockout object conditionally; existing or uncertain state was not changed."
         ) from exc

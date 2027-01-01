@@ -34,9 +34,9 @@ jobs:
       - name: Upload package to private S3 deployment prefix
         id: package
         run: |
-          S3_KEY="zdi/deployments/market-collector/\${GITHUB_SHA}-\${GITHUB_RUN_ID}.zip"
-          aws s3 cp zdi-market-collector.zip "s3://zdinithish/\${S3_KEY}" --sse AES256
-          echo "s3_key=\${S3_KEY}" >> "\${GITHUB_OUTPUT}"
+          S3_KEY="zdi/deployments/market-collector/${GITHUB_SHA}-${GITHUB_RUN_ID}.zip"
+          aws s3 cp zdi-market-collector.zip "s3://zdinithish/${S3_KEY}" --sse AES256
+          echo "s3_key=${S3_KEY}" >> "${GITHUB_OUTPUT}"
 
       - name: Update existing Lambda code
         run: |
@@ -55,7 +55,7 @@ jobs:
             echo "### ZDI incremental SPX collector deployed"
             echo ""
             echo "- Function: zdi-market-monitor"
-            echo "- Handler: lambda_market_collector.lambda_handler"
+            echo "- Handler: lambda_function.lambda_handler"
             echo "- Data source: Public.com read-only SPX index quote"
             echo "- State: private S3 rolling sample window"
             echo "- Trading: disabled"

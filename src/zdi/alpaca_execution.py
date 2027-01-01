@@ -13,6 +13,7 @@ import re
 from datetime import date, datetime, time
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -276,6 +277,20 @@ class AlpacaPaperClient:
 
     def submit_order(self, payload: dict[str, Any]) -> dict[str, Any]:
         return self._request("POST", "/v2/orders", json=payload)
+
+    def cancel_order(self, order_id: str) -> dict[str, Any]:
+        """Request cancellation of one broker order; caller must verify ZDI ownership."""
+        identifier = str(order_id).strip()
+        if not identifier:
+            raise AlpacaExecutionError("A broker order ID is required for cancellation.")
+        return self._request("DELETE", f"/v2/orders/{quote(identifier, safe='')}")
+
+    def close_position(self, symbol: str) -> dict[str, Any]:
+        """Close one exact SPXW position through the pinned Paper endpoint only."""
+        contract = str(symbol).strip().upper()
+        if not SPXW_SYMBOL.fullmatch(contract):
+            raise AlpacaExecutionError("Emergency position closing is restricted to exact SPXW contracts.")
+        return self._request("DELETE", f"/v2/positions/{quote(contract, safe='')}")
 
 
 def _validate_account(account: dict[str, Any], required_level: int) -> None:

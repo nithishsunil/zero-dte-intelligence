@@ -23,7 +23,11 @@ def test_guardian_lambda_requires_dedicated_paper_account(monkeypatch):
 
 def test_guardian_lambda_fails_closed_without_paper_credentials(monkeypatch):
     monkeypatch.setenv("ZDI_STATE_BUCKET", "zdinithish")
-    monkeypatch.setattr(lambda_paper_guardian, "load_alpaca_credentials", lambda: ("", ""))
+    monkeypatch.setenv("ZDI_PAPER_ACCOUNT_DEDICATED", "true")
+    monkeypatch.setattr(lambda_paper_guardian, "load_alpaca_credentials", lambda *args, **kwargs: ("", ""))
+    monkeypatch.setattr(lambda_paper_guardian.boto3, "client", lambda service: SimpleNamespace(
+        get_parameter=lambda **kwargs: (_ for _ in ()).throw(RuntimeError("ParameterNotFound"))
+    ))
     result = lambda_paper_guardian.lambda_handler({}, None)
     assert result["status"] == "LOCKED_CONFIGURATION_ERROR"
 

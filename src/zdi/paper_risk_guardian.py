@@ -170,6 +170,7 @@ def execute_emergency_response(
         if str(order.get("client_order_id", "")).startswith(ZDI_ORDER_PREFIX)
         or str(order.get("client_order_id", "")) in reason_ids
     ]
+    lockout_state = persist_entry_lockout(s3, bucket, triggers)
     cancelled: list[dict[str, Any]] = []
     for order in zdi_orders:
         order_id = str(order.get("id", ""))
@@ -178,19 +179,31 @@ def execute_emergency_response(
         try:
             response = client.cancel_order(order_id)
         except Exception as exc:
-            persist_entry_lockout(s3, bucket, triggers)
-            return {"status": "LOCKED_CANCEL_FAILED", "error": str(exc), "cancelled_orders": cancelled, "close_requests": []}
+            return {"status": "LOCKED_CANCEL_FAILED", "error": str(exc), "lockout": lockout_state, "cancelled_orders": cancelled, "close_requests": []}
         cancelled.append({"order_id": order_id, "status": response.get("status", "cancel_requested")})
+
+    try:
+        remaining_orders = client.get_orders(status="open")
+        still_open_ids = {
+            str(order.get("id")) for order in remaining_orders
+            if str(order.get("client_order_id", "")).startswith(ZDI_ORDER_PREFIX)
+        }
+        refreshed_positions = client.get_positions()
+    except Exception as exc:
+        return {"status": "LOCKED_CANCEL_UNVERIFIED", "error": str(exc), "lockout": lockout_state,
+                "cancelled_orders": cancelled, "close_requests": []}
+    if still_open_ids:
+        return {"status": "LOCKED_CANCEL_PENDING", "remaining_order_ids": sorted(still_open_ids),
+                "lockout": lockout_state, "cancelled_orders": cancelled, "close_requests": []}
 
     managed_symbols = {
         str(symbol)
         for trade in managed_trades
         for symbol in trade.get("symbols", [])
     }
-    live_positions = [row for row in positions if str(row.get("symbol")) in managed_symbols]
+    live_positions = [row for row in refreshed_positions if str(row.get("symbol")) in managed_symbols]
     # Buy back short options first to avoid temporarily increasing uncovered short exposure.
     live_positions.sort(key=lambda row: 0 if str(row.get("side", "")).lower() == "short" else 1)
-    lockout_state = persist_entry_lockout(s3, bucket, triggers)
     close_requests: list[dict[str, Any]] = []
     for position in live_positions:
         symbol = str(position.get("symbol", ""))

@@ -19,9 +19,20 @@ state before reporting submission success.
   Missing ledger access, duplicate intent, or an existing broker order blocks a
   new submission. If the broker accepts an order but the response cannot be
   persisted, the run fails and requires reconciliation by client order ID.
-- The ledger is not yet integrated with the emergency guardian. Do not enable
-  `ZDI_AUTO_EXECUTION_ENABLED` until broker timeout/partial-fill reconciliation,
-  guardian ownership checks, lockout coordination, and end-to-end tests are complete.
+- The ledger now exposes a guardian projection based only on broker-reported filled
+  combo quantities; per-leg fill quantities must reconcile exactly. Unfilled intents
+  are not treated as positions, and partial-fill maximum loss is scaled by filled
+  quantity.
+- `lambda_paper_guardian.py` is a separate Paper-only Lambda entrypoint. It first
+  reconciles unresolved broker orders by deterministic client ID, persists lockout
+  on unresolved or invalid ledger state, then evaluates the emergency guardian.
+- This handler is code only: it is not deployed, scheduled, or granted AWS IAM
+  permissions. The lockout object must already exist and be explicitly unlocked
+  before normal guardian checks. No daily-loss trigger is active because a trusted
+  daily P&L feed and configured limit have not been integrated.
+- Do not enable `ZDI_AUTO_EXECUTION_ENABLED` until closure-state reconciliation,
+  guardian concurrency controls, alerting, least-privilege IAM, and Paper integration
+  tests are complete.
 
 ## Important limitation
 
@@ -30,3 +41,17 @@ state must be reconciled against the stored intent. Partial fills, canceled
 orders, rejected orders, and broker/API timeouts need explicit reconciliation
 before emergency liquidation can be considered safe. A symbol with ambiguous
 manual ownership must never be closed automatically.
+
+
+## Guardian and lifecycle boundaries
+
+The guardian refuses to liquidate an untracked SPXW symbol or a broker position
+whose aggregate side/quantity differs from the durable ledger. It cancels only
+orders with a ZDI client ID and closes short legs before long protective legs.
+This is not atomic: a broker may partially fill or reject a close request.
+
+A remaining lifecycle requirement is to persist verified close/flat state back
+to the ledger and prevent stale historical filled records from being interpreted
+as current ownership after operator unlock. Until that lifecycle transition and
+concurrent-writer protection are implemented, the guardian must not be scheduled
+for unattended production use.

@@ -5,8 +5,9 @@ fills, or turn a small historical sample into an execution rule.
 """
 from __future__ import annotations
 
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 import pandas as pd
 
@@ -37,7 +38,7 @@ def _summary(group: pd.DataFrame) -> dict[str, Any]:
     pnl = group["pnl"].astype(float)
     wins = int((pnl > 0).sum())
     losses = int((pnl < 0).sum())
-    count = int(len(group))
+    count = len(group)
     holds = group["hold_minutes"].dropna()
     return {
         "trades": count,
@@ -106,7 +107,6 @@ def analyze_trade_logs(paths: Iterable[str | Path]) -> dict[str, Any]:
         for hour, group in trades.groupby(trades["open_dt"].dt.hour, sort=True)
     }
     daily = trades.assign(trade_date=trades["open_dt"].dt.date).groupby("trade_date")["pnl"].sum()
-    daily_sorted = daily.sort_values()
     status_summary = {
         str(status).lower(): _summary(group)
         for status, group in trades.groupby(trades["status"].astype(str).str.lower(), sort=True)
@@ -117,7 +117,7 @@ def analyze_trade_logs(paths: Iterable[str | Path]) -> dict[str, Any]:
     return {
         "scope": {
             "files": [path.name for path in files],
-            "records": int(len(trades)),
+            "records": len(trades),
             "duplicate_rows": int(trades.duplicated(subset=[c for c in trades.columns if c != "source_file"]).sum()),
             "first_entry": trades["open_dt"].min().isoformat(),
             "last_entry": trades["open_dt"].max().isoformat(),

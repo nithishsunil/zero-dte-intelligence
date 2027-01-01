@@ -11,6 +11,8 @@ import re
 from datetime import UTC, datetime
 from typing import Any
 
+from botocore.exceptions import ClientError
+
 from zdi.alpaca_execution import SPXW_SYMBOL
 
 LEDGER_PREFIX = "zdi/trades/"
@@ -91,10 +93,12 @@ def record_order_intent(
         "filled_average_price": None,
     }
     try:
-        existing = s3.get_object(Bucket=bucket.strip(), Key=key)
-    except Exception:
-        existing = None
-    if existing is not None:
+        s3.get_object(Bucket=bucket.strip(), Key=key)
+    except ClientError as exc:
+        error_code = str(exc.response.get("Error", {}).get("Code", ""))
+        if error_code not in {"NoSuchKey", "NotFound", "404"}:
+            raise TradeLedgerError("Unable to verify whether this client order ID already exists.") from exc
+    else:
         raise TradeLedgerError("A ledger record already exists for this client order ID; reconcile before retrying.")
     try:
         s3.put_object(

@@ -5,6 +5,7 @@ from botocore.exceptions import ClientError
 
 from zdi.trade_ledger import (
     TradeLedgerError,
+    load_guardian_managed_trades,
     load_managed_trades,
     reconcile_unresolved_orders,
     record_broker_order,
@@ -234,3 +235,38 @@ def test_terminal_broker_state_cannot_be_overwritten():
             "status": "partially_filled",
             "filled_qty": "0",
         })
+
+
+
+def test_guardian_projection_uses_only_filled_quantity_and_scales_partial_risk():
+    s3 = FakeS3()
+    record_order_intent(s3, "zdi-state", strategy="test", payload=payload(), max_loss=450)
+    record_broker_order(s3, "zdi-state", {
+        "client_order_id": payload()["client_order_id"],
+        "id": "alpaca-partial",
+        "status": "partially_filled",
+        "filled_qty": "1",
+    })
+    managed = load_guardian_managed_trades(s3, "zdi-state")
+    assert len(managed) == 1
+    assert managed[0]["max_loss"] == 450
+    assert [leg["qty"] for leg in managed[0]["legs"]] == [1, 1]
+
+
+def test_guardian_projection_ignores_unfilled_intents():
+    s3 = FakeS3()
+    record_order_intent(s3, "zdi-state", strategy="test", payload=payload(), max_loss=450)
+    assert load_guardian_managed_trades(s3, "zdi-state") == []
+
+
+def test_guardian_projection_rejects_inconsistent_per_leg_fills():
+    s3 = FakeS3()
+    record_order_intent(s3, "zdi-state", strategy="test", payload=payload(), max_loss=450)
+    key = "zdi/trades/" + payload()["client_order_id"] + ".json"
+    record = load_managed_trades(s3, "zdi-state")[0]
+    record["filled_quantity"] = 1
+    record["legs"][0]["filled_qty"] = 1
+    record["legs"][1]["filled_qty"] = 0
+    s3.objects[key] = __import__("json").dumps(record).encode()
+    with pytest.raises(TradeLedgerError, match="Per-leg filled quantities"):
+        load_guardian_managed_trades(s3, "zdi-state")

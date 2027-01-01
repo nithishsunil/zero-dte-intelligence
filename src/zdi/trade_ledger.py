@@ -218,3 +218,38 @@ def load_managed_trades(s3: Any, bucket: str) -> list[dict[str, Any]]:
     except Exception as exc:
         raise TradeLedgerError("Unable to read the complete durable trade ledger.") from exc
     return records
+
+def reconcile_unresolved_orders(s3: Any, bucket: str, broker: Any) -> dict[str, list[str]]:
+    """Reconcile nonterminal intents by exact client_order_id; never resubmit.
+
+    An intent missing at the broker remains unresolved because a timed-out POST
+    may still have been accepted. Callers must block new entries while any such
+    record remains unresolved.
+    """
+    unresolved: list[str] = []
+    reconciled: list[str] = []
+    active = {
+        "SUBMISSION_INTENT",
+        "BROKER_ACKNOWLEDGED",
+        "BROKER_STATE_UNKNOWN",
+        "PARTIALLY_FILLED",
+    }
+    for record in load_managed_trades(s3, bucket):
+        if record["status"] not in active:
+            continue
+        client_id = str(record["client_order_id"])
+        try:
+            order = broker.get_order_by_client_id(client_id)
+        except Exception as exc:
+            raise TradeLedgerError(
+                "Broker state could not be verified for an unresolved ZDI order; entries remain blocked."
+            ) from exc
+        if not order:
+            unresolved.append(client_id)
+            continue
+        updated = record_broker_order(s3, bucket, order)
+        if updated["status"] in active:
+            unresolved.append(client_id)
+        else:
+            reconciled.append(client_id)
+    return {"reconciled": reconciled, "unresolved": unresolved}

@@ -30,14 +30,19 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     bucket = os.getenv("ZDI_STATE_BUCKET", "").strip()
     if not bucket:
         return {"status": "LOCKED_CONFIGURATION_ERROR", "reason": "ZDI_STATE_BUCKET is required."}
-    key, secret = load_alpaca_credentials()
-    if not key or not secret:
-        return {"status": "LOCKED_CONFIGURATION_ERROR", "reason": "Alpaca Paper credentials are unavailable."}
     if not paper_account_dedicated_to_zdi():
         return {
             "status": "LOCKED_CONFIGURATION_ERROR",
             "reason": "ZDI_PAPER_ACCOUNT_DEDICATED=true is required; do not liquidate positions in a shared/manual Paper account.",
         }
+    try:
+        key, secret = load_alpaca_credentials()
+        if not key or not secret:
+            key, secret = load_alpaca_credentials(ssm_client=boto3.client("ssm"))
+    except Exception as exc:  # noqa: BLE001 — credential uncertainty blocks guardian actions
+        return {"status": "LOCKED_CONFIGURATION_ERROR", "reason": str(exc)}
+    if not key or not secret:
+        return {"status": "LOCKED_CONFIGURATION_ERROR", "reason": "Alpaca Paper credentials are unavailable."}
 
     s3 = boto3.client("s3")
     client = AlpacaPaperClient(key, secret)

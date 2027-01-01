@@ -43,8 +43,10 @@ def test_credentials_read_from_ssm(monkeypatch):
 
 
 def test_credentials_fail_closed():
+    ssm = MagicMock()
+    ssm.get_parameter.side_effect = RuntimeError("ParameterNotFound")
     with pytest.raises(CollectorError, match="SSM"):
-        _public_credentials(MagicMock())
+        _public_credentials(ssm)
 
 
 def test_quote_midpoint_and_timestamp(monkeypatch):

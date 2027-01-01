@@ -145,6 +145,26 @@ def record_broker_order(s3: Any, bucket: str, response: dict[str, Any]) -> dict[
             "rejected": "REJECTED",
             "expired": "EXPIRED",
         }.get(broker_status, "BROKER_ACKNOWLEDGED" if broker_status else "BROKER_STATE_UNKNOWN")
+        prior_filled = int(record.get("filled_quantity", 0))
+        if filled_quantity < prior_filled:
+            raise ValueError("Broker filled quantity cannot decrease across lifecycle updates.")
+        prior_broker_id = record.get("broker_order_id")
+        incoming_broker_id = response.get("id")
+        if prior_broker_id and incoming_broker_id and str(prior_broker_id) != str(incoming_broker_id):
+            raise ValueError("Broker order ID cannot change for a deterministic ZDI client order ID.")
+        lifecycle_rank = {
+            "SUBMISSION_INTENT": 0,
+            "BROKER_STATE_UNKNOWN": 1,
+            "BROKER_ACKNOWLEDGED": 1,
+            "PARTIALLY_FILLED": 2,
+            "FILLED": 3,
+            "CANCELED": 3,
+            "REJECTED": 3,
+            "EXPIRED": 3,
+            "CLOSED": 4,
+        }
+        if lifecycle_rank.get(lifecycle, 1) < lifecycle_rank.get(str(record.get("status")), 0):
+            raise ValueError("Broker lifecycle update cannot regress to an earlier state.")
         for leg in record["legs"]:
             leg["filled_qty"] = filled_quantity * int(leg["ratio_qty"])
         record.update({

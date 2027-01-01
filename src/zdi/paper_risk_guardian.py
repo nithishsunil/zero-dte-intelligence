@@ -83,7 +83,7 @@ def load_entry_lockout(s3: Any, bucket: str, key: str = LOCKOUT_KEY) -> dict[str
     """Read the persistent lockout; S3 errors fail closed."""
     try:
         body = s3.get_object(Bucket=bucket, Key=key)["Body"].read()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 — fail-closed boundary for SDK and transport errors
         code = getattr(exc, "response", {}).get("Error", {}).get("Code")
         if code in {"NoSuchKey", "404", "NotFound"}:
             return {"locked": False}
@@ -121,7 +121,7 @@ def persist_entry_lockout(
             ContentType="application/json",
             ServerSideEncryption="AES256",
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 — fail-closed boundary for SDK and transport errors
         raise RiskGuardianError("Unable to persist emergency lockout; all new entries must remain blocked.") from exc
     return state
 
@@ -156,7 +156,7 @@ def execute_emergency_response(
             emergency_loss_fraction=emergency_loss_fraction,
             kill_switch=kill_switch,
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 — fail-closed boundary for SDK and transport errors
         raise RiskGuardianError("Guardian preflight failed; no new entries are permitted.") from exc
 
     if lockout.get("locked") and not triggers:
@@ -178,7 +178,7 @@ def execute_emergency_response(
             raise RiskGuardianError("Open ZDI order has no broker ID; refusing to continue liquidation.")
         try:
             response = client.cancel_order(order_id)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 — fail-closed boundary for SDK and transport errors
             return {"status": "LOCKED_CANCEL_FAILED", "error": str(exc), "lockout": lockout_state, "cancelled_orders": cancelled, "close_requests": []}
         cancelled.append({"order_id": order_id, "status": response.get("status", "cancel_requested")})
 
@@ -189,7 +189,7 @@ def execute_emergency_response(
             if str(order.get("client_order_id", "")).startswith(ZDI_ORDER_PREFIX)
         }
         refreshed_positions = client.get_positions()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 — fail-closed boundary for SDK and transport errors
         return {"status": "LOCKED_CANCEL_UNVERIFIED", "error": str(exc), "lockout": lockout_state,
                 "cancelled_orders": cancelled, "close_requests": []}
     if still_open_ids:
@@ -217,13 +217,13 @@ def execute_emergency_response(
                 "status": response.get("status", "close_requested"),
                 "order_id": response.get("id"),
             })
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 — fail-closed boundary for SDK and transport errors
             return {"status": "LOCKED_CLOSE_FAILED", "error": str(exc), "lockout": lockout_state,
                     "cancelled_orders": cancelled, "close_requests": close_requests}
 
     try:
         remaining = client.get_positions()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 — fail-closed boundary for SDK and transport errors
         return {"status": "LOCKED_CLOSE_UNVERIFIED", "error": str(exc), "lockout": lockout_state,
                 "cancelled_orders": cancelled, "close_requests": close_requests}
     remaining_symbols = sorted(
